@@ -49,7 +49,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | ID | Feature | 状態 | 主な依存 / 判断 |
 | --- | --- | --- | --- |
 | C0 | fixed `char` / `int`、pointer、aggregate、fixed array、function pointer、preprocessor subset | 完了 | 現行 C Subset の正本 |
-| C1 | 完全な signedness / integer conversion rule | 候補 | `unsigned` / `short` を構文 alias から意味論へ昇格するか |
+| C1 | 完全な signedness / integer conversion rule | 進行中: 完了slice 0% | [C1 design](scc-integer-design.md)。hostの型・変換・演算基盤を実装。compiler接続と4 sliceの実行出口は未完了 |
 | C2 | `long` / `unsigned long` | 候補 | 32-bit arithmetic helper、layout、format、ABI が必要 |
 | C3 | IEEE binary32 `float` | 完了: 100% | F1 Slice 1/2/3/4完了。optional型・演算・比較・整数変換・文字列変換、両TS ABI |
 | C4 | `double` | 保留 | binary32 の code size / ABI 実績後に別判断 |
@@ -132,7 +132,8 @@ Slice 1/2/3の型・搬送・設定・四則演算・比較・整数変換・文
 3元連立方程式の解表示・partial pivoting・残差・特異行列サンプルを提供する。
 Slice 4のraw/MSX RAM・ROM、startup、配布・全体回帰を完了した。
 A6/L1はその後の共通3 sliceとして実装した。caller-clobbered契約、qsort/bsearch、CP/M/rawのcallback・再入・packed要素と配布consumerを検証した。
-A4、C1等は後続候補とする。
+C1の詳細設計を採用した。型・搬送・設定、演算・変換、float/library/ABI、platform/配布の4 sliceで進める。
+実装進捗は0/4（0%）で、設計を実装済みには数えない。A4等は後続候補とする。
 
 ## R0 — Runtime のリポジトリ再編成
 

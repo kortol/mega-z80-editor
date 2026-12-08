@@ -4,6 +4,8 @@
 
 ## Current references
 
+- [scc-integer-design.md](scc-integer-design.md): C1 opt-in整数モデル、signedness/変換/literal、ABI・library境界と4 delivery slice
+
 - [scc-search-design.md](scc-search-design.md): A6 register contract、L1 qsort/bsearch、callback・size境界と検証
 
 - [scc-float-design.md](scc-float-design.md): F1 optional binary32 の仕様、float ABI・演算・文字列 API、4 delivery slice（Slice 1/2/3/4完了、100%）

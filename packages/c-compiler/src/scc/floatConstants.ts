@@ -1,5 +1,6 @@
 import type { SourceExpr } from "./tsFrontendAst";
 import { float32Binary, float32Compare, float32FromInt, float32ToInt, float32Truth } from "./float32";
+import { integerBinary, integerNumber, integerValue, IntegerBinary } from "./integerModel";
 type Constant = { kind: "float"; bits: number } | { kind: "int"; value: number };
 const word = (value: number) => (value << 16) >> 16;
 export const constantFloatBits = (value: Constant): number => value.kind === "float" ? value.bits : float32FromInt(value.value);
@@ -36,25 +37,10 @@ export function evaluateFloatConstant(expr: SourceExpr): Constant | undefined {
     throw new Error("float requires integer operands for bitwise, shift and remainder");
   }
   const a = left.value, b = right.value;
-  let value: number;
-  switch (expr.op) {
-    case "+": value = a + b; break;
-    case "-": value = a - b; break;
-    case "*": value = a * b; break;
-    case "/": if (!b) throw new Error("integer constant division by zero"); value = Number(BigInt(a) / BigInt(b)); break;
-    case "%": if (!b) throw new Error("integer constant division by zero"); value = a % b; break;
-    case "==": value = Number(a === b); break;
-    case "!=": value = Number(a !== b); break;
-    case "<": value = Number(a < b); break;
-    case "<=": value = Number(a <= b); break;
-    case ">": value = Number(a > b); break;
-    case ">=": value = Number(a >= b); break;
-    case "&": value = a & b; break;
-    case "|": value = a | b; break;
-    case "^": value = a ^ b; break;
-    case "<<": value = a << b; break;
-    case ">>": value = a >> b; break;
-    default: return undefined;
+  // Preserve legacy's historical masked shift counts until a model is selected.
+  if ((expr.op === "<<" || expr.op === ">>") && (b < 0 || b >= 16)) {
+    return {kind:"int",value:word(expr.op === "<<" ? a << b : a >> b)};
   }
-  return { kind: "int", value: word(value) };
+  if (!["+","-","*","/","%","==","!=","<","<=",">",">=","&","|","^","<<",">>"].includes(expr.op)) return undefined;
+  return {kind:"int",value:Number(integerNumber(integerBinary(expr.op as IntegerBinary,integerValue("int",a),integerValue("int",b))))};
 }

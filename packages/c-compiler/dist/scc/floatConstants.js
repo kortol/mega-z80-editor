@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.constantIntValue = exports.constantFloatBits = void 0;
 exports.evaluateFloatConstant = evaluateFloatConstant;
 const float32_1 = require("./float32");
+const integerModel_1 = require("./integerModel");
 const word = (value) => (value << 16) >> 16;
 const constantFloatBits = (value) => value.kind === "float" ? value.bits : (0, float32_1.float32FromInt)(value.value);
 exports.constantFloatBits = constantFloatBits;
@@ -52,61 +53,11 @@ function evaluateFloatConstant(expr) {
         throw new Error("float requires integer operands for bitwise, shift and remainder");
     }
     const a = left.value, b = right.value;
-    let value;
-    switch (expr.op) {
-        case "+":
-            value = a + b;
-            break;
-        case "-":
-            value = a - b;
-            break;
-        case "*":
-            value = a * b;
-            break;
-        case "/":
-            if (!b)
-                throw new Error("integer constant division by zero");
-            value = Number(BigInt(a) / BigInt(b));
-            break;
-        case "%":
-            if (!b)
-                throw new Error("integer constant division by zero");
-            value = a % b;
-            break;
-        case "==":
-            value = Number(a === b);
-            break;
-        case "!=":
-            value = Number(a !== b);
-            break;
-        case "<":
-            value = Number(a < b);
-            break;
-        case "<=":
-            value = Number(a <= b);
-            break;
-        case ">":
-            value = Number(a > b);
-            break;
-        case ">=":
-            value = Number(a >= b);
-            break;
-        case "&":
-            value = a & b;
-            break;
-        case "|":
-            value = a | b;
-            break;
-        case "^":
-            value = a ^ b;
-            break;
-        case "<<":
-            value = a << b;
-            break;
-        case ">>":
-            value = a >> b;
-            break;
-        default: return undefined;
+    // Preserve legacy's historical masked shift counts until a model is selected.
+    if ((expr.op === "<<" || expr.op === ">>") && (b < 0 || b >= 16)) {
+        return { kind: "int", value: word(expr.op === "<<" ? a << b : a >> b) };
     }
-    return { kind: "int", value: word(value) };
+    if (!["+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>"].includes(expr.op))
+        return undefined;
+    return { kind: "int", value: Number((0, integerModel_1.integerNumber)((0, integerModel_1.integerBinary)(expr.op, (0, integerModel_1.integerValue)("int", a), (0, integerModel_1.integerValue)("int", b)))) };
 }
