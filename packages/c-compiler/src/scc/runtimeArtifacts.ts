@@ -89,6 +89,13 @@ export function buildBundledRuntimeArtifacts(): void {
   assembleRuntime(withPublicHelpers(msxLite.replace("{{MSX_EXIT}}", "\tret")), "msx-bios-lite-return-crt", path.join(root, "msx-bios-lite-return-crt.rel"));
   assembleRuntime(withPublicHelpers(rawLite), "raw-lite-crt", path.join(root, "raw-lite-crt.rel"));
 
+  const searchStage = fs.mkdtempSync(path.join(root,"search-build-"));
+  try {
+    const compiled = new TsSccCompilerAdapter().compileToRel(createLogger("quiet"), {
+      inputFile:path.join(libraryRoot,"search.c"),tempDir:searchStage,
+    });
+    fs.writeFileSync(path.join(libraryRoot,"search.generated.scc.asm"),fs.readFileSync(compiled.sccAsmFile,"utf8").replace(/\.(eq|ne|lt|le|gt|ge|asl|asr)\b/g,"mz80_search_cpu_$1"));
+  } finally { fs.rmSync(searchStage,{recursive:true,force:true}); }
   const modules = FULL_RUNTIME_LIBRARY_MODULES.map((module) => ({
     ...module,
     source: fs.readFileSync(path.join(libraryRoot, module.file), "utf8"),

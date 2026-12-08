@@ -76,6 +76,8 @@ describe("bundled SCC runtimes", () => {
       "mz80c-ctype.rel",
       "mz80c-stdio.rel",
       "mz80c-heap.rel",
+      "mz80c-search.rel",
+      "mz80c-search-cpu.rel",
     ]);
 
     const rawLite = getBundledRuntimeArtifacts({ platform: "raw", profile: "lite" });

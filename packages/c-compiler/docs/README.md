@@ -4,6 +4,8 @@
 
 ## Current references
 
+- [scc-search-design.md](scc-search-design.md): A6 register contract、L1 qsort/bsearch、callback・size境界と検証
+
 - [scc-float-design.md](scc-float-design.md): F1 optional binary32 の仕様、float ABI・演算・文字列 API、4 delivery slice（Slice 1/2/3/4完了、100%）
 
 - [scc-target-startup-design.md](scc-target-startup-design.md): T2/T3 memory 配置、ROM DATA、stack/heap 予約、設定付き startup、検証と制限

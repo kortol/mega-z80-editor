@@ -37,6 +37,9 @@ pnpm --filter @mz80/c-compiler run test
 
 ## Runtime
 
+full profileは `qsort` / `bsearch` を提供する。ts-internal comparator callbackで利用し、heapは不要。
+sizeとABIの境界は [search design](docs/scc-search-design.md) を参照する。
+
 `cc.runtime` または `mz80 cc` の `--runtime-platform`、
 `--runtime-profile`、`--runtime-exit` で bundled runtime を選択できる。
 対象 platform は `cpm`、`msx-bios`、`raw`、profile は `lite` と `full` である。構造化 runtime は

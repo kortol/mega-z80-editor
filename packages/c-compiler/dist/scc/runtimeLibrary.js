@@ -42,17 +42,20 @@ exports.FULL_RUNTIME_LIBRARY_MODULES = [
         exports: ["mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug"],
         externs: ["mz80_runtime_gint", "exit"],
     },
+    { name: "mz80c-search", file: "search.generated.scc.asm", exports: ["qsort", "bsearch"], externs: [] },
+    { name: "mz80c-search-cpu", file: "search-cpu.scc.asm", exports: [], externs: [] },
 ];
 const FULL_RUNTIME_PUBLIC_EXPORTS = [
     "memcmp", "memcpy", "memmove", "memset", "strcmp", "strcpy", "strncat", "strstr", "strtok", "strpbrk", "strspn", "strcspn", "strcoll", "strxfrm", "mz80_full_strtok_is_delimiter", "strlen", "isalpha", "isdigit", "islower", "isspace", "isupper", "tolower", "toupper", "abs", "atoi", "__mz80_assert", "rand", "srand", "printf", "sprintf", "mz80_full_memset_value", "mz80_full_isalpha_a", "mz80_full_vformat", "mz80_full_next_arg", "mz80_full_emit", "mz80_full_emit_unsigned", "mz80_full_emit_signed", "mz80_full_emit_hex_lower", "mz80_full_emit_hex_upper", "mz80_full_emit_hex", "mz80_full_emit_hex_recurse", "mz80_full_emit_hex_fixed", "mz80_full_emit_hex_digit", "mz80_full_format_loop", "mz80_full_hex_alpha",
 ];
 /** Concatenates module sources for the legacy source-runtime path. */
 function readFullRuntimeSource(libraryRoot) {
-    const bodies = exports.FULL_RUNTIME_LIBRARY_MODULES.map(({ file }) => node_fs_1.default.readFileSync(node_path_1.default.join(libraryRoot, file), "utf8"));
+    const bodies = exports.FULL_RUNTIME_LIBRARY_MODULES.map(({ file }) => node_fs_1.default.readFileSync(!node_fs_1.default.existsSync(node_path_1.default.join(libraryRoot, file)) && file.endsWith('.generated.scc.asm') ? node_path_1.default.resolve(__dirname, "../../dist/scc/runtime/lib", file) : node_path_1.default.join(libraryRoot, file), "utf8"));
     return [
         "; Profile supplement shared by all bundled full runtimes.",
         "; Entry arguments use the current TypeScript SCC non-variadic ABI (first argument farthest from SP).",
         ...FULL_RUNTIME_PUBLIC_EXPORTS.map((symbol) => `\t.globl\t${symbol}`),
+        "\t.globl\tqsort", "\t.globl\tbsearch",
         ...["mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug"].map((symbol) => `\t.globl\t${symbol}`),
         "\t.area\t_CODE",
         ...bodies,

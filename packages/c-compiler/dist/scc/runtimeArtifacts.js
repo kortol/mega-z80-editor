@@ -83,6 +83,16 @@ function buildBundledRuntimeArtifacts() {
     assembleRuntime(withPublicHelpers(msxLite.replace("{{MSX_EXIT}}", ".halt_loop:\n\thalt\n\tjr\t.halt_loop")), "msx-bios-lite-halt-crt", node_path_1.default.join(root, "msx-bios-lite-halt-crt.rel"));
     assembleRuntime(withPublicHelpers(msxLite.replace("{{MSX_EXIT}}", "\tret")), "msx-bios-lite-return-crt", node_path_1.default.join(root, "msx-bios-lite-return-crt.rel"));
     assembleRuntime(withPublicHelpers(rawLite), "raw-lite-crt", node_path_1.default.join(root, "raw-lite-crt.rel"));
+    const searchStage = node_fs_1.default.mkdtempSync(node_path_1.default.join(root, "search-build-"));
+    try {
+        const compiled = new tsCompilerAdapter_1.TsSccCompilerAdapter().compileToRel((0, core_1.createLogger)("quiet"), {
+            inputFile: node_path_1.default.join(libraryRoot, "search.c"), tempDir: searchStage,
+        });
+        node_fs_1.default.writeFileSync(node_path_1.default.join(libraryRoot, "search.generated.scc.asm"), node_fs_1.default.readFileSync(compiled.sccAsmFile, "utf8").replace(/\.(eq|ne|lt|le|gt|ge|asl|asr)\b/g, "mz80_search_cpu_$1"));
+    }
+    finally {
+        node_fs_1.default.rmSync(searchStage, { recursive: true, force: true });
+    }
     const modules = runtimeLibrary_1.FULL_RUNTIME_LIBRARY_MODULES.map((module) => ({
         ...module,
         source: node_fs_1.default.readFileSync(node_path_1.default.join(libraryRoot, module.file), "utf8"),

@@ -15,6 +15,8 @@ prebuilt CRT REL と `libmz80c-full.lib` を生成する。`dist/scc/runtime/art
 | `lib/string.scc.asm` | memory / string 操作を提供する full library module |
 | `lib/ctype.scc.asm` | ASCII ctype を提供する full library module |
 | `lib/stdio.scc.asm` | 限定 `printf` / `sprintf` を提供する full library module |
+| `lib/search.c` | ts-internal comparatorを使うqsort / bsearch。build時にgenerated assemblyを生成する |
+| `lib/search-cpu.scc.asm` | search専用の比較・shift helper。numeric moduleから独立 |
 | `lib/heap.scc.asm` | explicit arena、4 allocation API、split/coalesce、opt-in debug / heap_check を提供する optional full library member |
 | `legacy/cpmcrt.scc.asm` | external-SCC 互換用の legacy CP/M runtime alias |
 | `legacy/cpmlibc.scc.asm` | external-SCC library 併用用の legacy CP/M runtime alias |

@@ -157,7 +157,7 @@ optional sign、decimal digits を受け付ける。format は `%%`、`%c`、`%s
 `%p` を受け付ける。`%p` は `0x` に続く小文字4桁の16進値である。`assert(0)` は selected CRT の
 `exit(1)` を実行する。`rand` は 15-bit の deterministic な疑似乱数であり、暗号用途には使えない。
 `strtok` は C89 と同じ static continuation state を使うため reentrant ではない。`qsort` /
-`bsearch`、診断 text/source location、numeric
+`bsearch` はts-internal callbackで提供する。診断 text/source location、numeric
 conversion の全 C89 surface はまだ対象外である。
 
 ## C89 library boundary
@@ -172,7 +172,7 @@ subset である。`full` profile の public surface と、意図的に未対応
 | `<stddef.h>` | `size_t`、`NULL` | `size_t` は 16-bit `int` alias。|
 | `<stdarg.h>` | `va_list`、`va_start`、`va_arg`、`va_end` | TS SCC internal ABI 専用。aggregate variadic argument と external ABI は未対応。|
 | `<stdio.h>` | `getchar`、`putchar`、`puts`、限定 `printf` / `sprintf` | stream / file I/O、scanf family、width/precision/float format は未対応。|
-| `<stdlib.h>` | `EXIT_*`、`abs`、`atoi`、`exit`、`rand`、`srand`、`malloc`、`free`、`calloc`、`realloc` | environment/process、search/sort、long / floating / multibyte conversion は未対応。|
+| `<stdlib.h>` | `EXIT_*`、`abs`、`atoi`、`exit`、`rand`、`srand`、`malloc`、`free`、`calloc`、`realloc`、`qsort`、`bsearch` | environment/process、long / floating / multibyte conversion は未対応。|
 | `<string.h>` | `memcpy`、`memmove`、`memset`、`memcmp`、copy/concat/compare/search/span/tokenize、C locale `strcoll` / `strxfrm` | `strerror` と locale/multibyte support は未対応。|
 
 この表にない ISO C headers（`<errno.h>`、`<float.h>`、`<locale.h>`、`<setjmp.h>`、`<signal.h>`、`<time.h>` 等）は
@@ -184,7 +184,7 @@ runtime evidence を同時に追加する。
 構造化 runtime は build 時に source runtime を target output directory へ再生成しない。package に
 同梱された prebuilt CRT REL と archive を linker へ渡す。features=[] の lite は platform CRT だけ、full は同じ
 platform CRT と `libmz80c-full.lib` を使用する。MSX CRT は exit mode ごとに分かれる。full archive は
-`mz80c-stdlib`、`mz80c-string`、`mz80c-ctype`、`mz80c-stdio`、`mz80c-heap` の5 REL member で構成し、linker は必要な
+`mz80c-stdlib`、`mz80c-string`、`mz80c-ctype`、`mz80c-stdio`、`mz80c-heap`、`mz80c-search`、`mz80c-search-cpu` の7 REL member で構成し、linker は必要な
 export を持つ member だけを抽出する。
 fixed / bcd / float を選択すると、profile に関わらず対応する独立 numeric archive を追加する。
 
@@ -267,3 +267,9 @@ link 時に領域範囲、TEXT/DATA/BSS の重複、予約 stack/heap への侵�
 startup:false や copyData/clearBss/setStack:false は caller/loader が初期化を供給する場合の明示指定。
 詳細な schema、entry/heap/ABI contract、再現手順は [T2/T3 design](scc-target-startup-design.md) を参照する。
 詳細は [heap design](scc-heap-design.md) を参照する。
+
+## Search / sort (L1)
+
+full profileにqsort / bsearchを提供する。ts-internalのcomparator callbackが必要で、static-frameは未対応。
+size_tはsigned 16-bit int aliasで、count / width / 総byte数は32767以下。heap・共有workspaceは使わない。
+詳細と再入・packed要素の検証は [search design](scc-search-design.md) を参照する。

@@ -20,7 +20,8 @@
 R0 Runtime のリポジトリ再編成
  |-- A1 ABI profile（static-frame、ISR、naked）
  |-- H1 Heap 基盤
- |     `-- L1 allocation を必要とする C library 拡張
+ |-- A6 通常C呼出しのregister契約
+ |     `-- L1 qsort / bsearch（callback、heap不要）
  `-- N1 数値基盤（fixed point / BCD）
         `-- F1 IEEE-754 binary32 C float
                `-- L2 書式 I/O と数値変換
@@ -68,7 +69,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | A3 | `ts-naked` ABI | 候補 | prologue/epilogue 無しの assembly boundary を定義する |
 | A4 | Small-C external object / assembler interoperability | 候補 | 現行 default profile の `P` を外部 object test で確定する |
 | A5 | SDCC `__sdcccall(0)` profile | 保留 | argument / return / aggregate rule と interop toolchain が必要 |
-| A6 | register preserved / clobbered contract | 候補 | external ABI / ISR / inline assembly の基礎契約 |
+| A6 | register preserved / clobbered contract | 完了: 100% | [A6/L1 design](scc-search-design.md)。通常TS Cのcaller-clobbered/SP契約。external object / ISRは別scope |
 | A7 | banked-memory / far pointer ABI | 保留 | 対象機種と linker memory model を先に選ぶ |
 | A8 | debug ABI（function name、stack trace、C source location） | 候補 | debug symbol format と CLI/debugger integration を決める |
 
@@ -79,7 +80,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | R0 | runtime source / artifact repository organization | 完了 | platform / legacy / lib / include と manifest に整理済み |
 | H1 | configured arena と `malloc` / `free` / `calloc` / `realloc` | 完了 | 3/3 slice（100%）。CP/M/raw、openMSX、tarball clean-install で検証 |
 | H2 | custom heap diagnostics / statistics | 保留 | H1 の allocator と opt-in debug 検査を基礎とする |
-| L1 | `qsort` / `bsearch` | 保留 | H1 と comparator ABI が必要 |
+| L1 | `qsort` / `bsearch` | 完了: 100% | [A6/L1 design](scc-search-design.md)。full、ts-internal callback、heap不要、size_t signed16範囲。static-frame callbackは対象外 |
 | L2 | `strerror` / minimal `errno` / panic hook | 候補 | global / profile-local / 未提供の error model を決める |
 | L3 | `printf` / `sprintf` の width、precision、integer length | 候補 | code size 上限と integer width policy を決める |
 | L4 | `scanf` family | 保留 | stream / input error / conversion contract が必要 |
@@ -130,7 +131,8 @@ Slice 1/2/3の型・搬送・設定・四則演算・比較・整数変換・文
 独立IEEE/decimal oracle、両ABI CP/M、CLI/project、8配布構成を検証した。
 3元連立方程式の解表示・partial pivoting・残差・特異行列サンプルを提供する。
 Slice 4のraw/MSX RAM・ROM、startup、配布・全体回帰を完了した。
-A4/A6、L1 は後続候補とする。
+A6/L1はその後の共通3 sliceとして実装した。caller-clobbered契約、qsort/bsearch、CP/M/rawのcallback・再入・packed要素と配布consumerを検証した。
+A4、C1等は後続候補とする。
 
 ## R0 — Runtime のリポジトリ再編成
 
@@ -330,9 +332,10 @@ C scalar type system を変更する前に、有用な十進算術と小数算�
 1. 現在の C Subset / internal-ABI 完了基準を独立して commit する。
 2. semantic feature を変えない R0 を提供する。
 3. 最初の新 ABI profile として A1.1（`ts-static-frame`）を提供する。
-4. H1 と、allocation 依存部分の L1 を提供する。
+4. H1 のheap基盤を提供する。
 5. すぐに有用な数値 program 向けに N1 fixed point / BCD を提供する。
 6. binary32 profile と ABI contract 選択後に F1 を開始する。
+7. A6の通常C呼出し契約を定義し、L1のcallback付き検索・ソートを提供する。
 
 各提供の完了には source、生成 distribution artifact、文書、実行証跡が必要である。進捗率はその提供で受け入れた
 task だけを母数とし、意図的に延期した hosted C facility を含めてはならない。

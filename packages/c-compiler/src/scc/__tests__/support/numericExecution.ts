@@ -8,7 +8,7 @@ import { TsSccCompilerAdapter } from "../../tsCompilerAdapter";
 import { BundledRuntimeSpec, getBundledRuntimeDefines, getBundledRuntimeIncludeDirs, getBundledSccRuntime } from "../../runtime";
 import { translateSccAsm } from "../../translateAsm";
 export type NumericAbi="ts-internal"|"ts-static-frame";
-export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRuntimeSpec,sourceRuntime=false){
+export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRuntimeSpec,sourceRuntime=false,extraAssembly?:string){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'mz80-numeric-execution-'));
   try{
     const inputFile=path.join(directory,'probe.c'),outputFile=path.join(directory,'probe.com');
@@ -20,6 +20,7 @@ export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRunti
       return object;
     };
     const libraries:string[]=[];
+    if(extraAssembly) libraries.push(assembleSource('extra',extraAssembly));
     if(runtime.platform==='raw') libraries.push(assembleSource('hooks',[
       '.globl __mz80_raw_putc','.globl __mz80_raw_getc','.globl __mz80_raw_exit','.area _CODE',
       '__mz80_raw_putc:','ld hl,#2','add hl,sp','ld e,(hl)','ld c,#2','call 5','ld l,e','ld h,#0','ret',

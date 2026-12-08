@@ -56,3 +56,12 @@ for(const abi of ['ts-internal','ts-static-frame']){
   assert.equal(report.heap.start,0xD000);assert.equal(report.stack.top,0xEF00);
 }
 console.log('[startup-consumer] poisoned BSS, initialized DATA/pointers, heap and configured entry passed both ABIs');
+{
+  const directory=path.join(__dirname,'search');fs.mkdirSync(directory);
+  const inputFile=path.join(directory,'probe.c'),outputFile=path.join(directory,'probe.com');
+  fs.writeFileSync(inputFile,'#include <stdlib.h>\n#include <stdio.h>\nint values[3]={3,1,2};int key=2;int *found;int cmp(const void *a,const void *b){return *(int *)a-*(int *)b;}int main(){qsort(values,3,2,&cmp);found=bsearch(&key,values,3,2,&cmp);putchar(values[0]+48);putchar(*found+48);putchar(values[2]+48);return 0;}');
+  api.compileSccProgram(createLogger('quiet'),{inputFile,outputFile,tempDir:directory,runtime:{platform:'cpm',profile:'full'},com:true},{compilerAdapter:new api.TsSccCompilerAdapter()});
+  const core=new Z80DebugCore(false);core.setCpm22Enabled(true);core.setAllowOutOfImage(true);core.loadImage(fs.readFileSync(outputFile),256);core.setEntry(256);
+  assert.equal(core.run(100000000).reason,'BDOS 0: terminate');assert.equal(core.getOutput(),'123');
+  console.log('[search-consumer] qsort / bsearch callback passed');
+}

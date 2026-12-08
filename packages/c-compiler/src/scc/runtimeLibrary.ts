@@ -43,6 +43,8 @@ export const FULL_RUNTIME_LIBRARY_MODULES: readonly RuntimeLibraryModule[] = [
     exports: ["mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug"],
     externs: ["mz80_runtime_gint", "exit"],
   },
+  { name: "mz80c-search", file: "search.generated.scc.asm", exports: ["qsort", "bsearch"], externs: [] },
+  { name: "mz80c-search-cpu", file: "search-cpu.scc.asm", exports: [], externs: [] },
 ];
 
 const FULL_RUNTIME_PUBLIC_EXPORTS = [
@@ -51,11 +53,12 @@ const FULL_RUNTIME_PUBLIC_EXPORTS = [
 
 /** Concatenates module sources for the legacy source-runtime path. */
 export function readFullRuntimeSource(libraryRoot: string): string {
-  const bodies = FULL_RUNTIME_LIBRARY_MODULES.map(({ file }) => fs.readFileSync(path.join(libraryRoot, file), "utf8"));
+  const bodies = FULL_RUNTIME_LIBRARY_MODULES.map(({ file }) => fs.readFileSync(!fs.existsSync(path.join(libraryRoot,file)) && file.endsWith('.generated.scc.asm') ? path.resolve(__dirname,"../../dist/scc/runtime/lib",file) : path.join(libraryRoot,file), "utf8"));
   return [
     "; Profile supplement shared by all bundled full runtimes.",
     "; Entry arguments use the current TypeScript SCC non-variadic ABI (first argument farthest from SP).",
     ...FULL_RUNTIME_PUBLIC_EXPORTS.map((symbol) => `\t.globl\t${symbol}`),
+    "\t.globl\tqsort", "\t.globl\tbsearch",
     ...["mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug"].map((symbol) => `\t.globl\t${symbol}`),
     "\t.area\t_CODE",
     ...bodies,

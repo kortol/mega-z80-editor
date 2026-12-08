@@ -1,6 +1,6 @@
 # TsSccCompiler Binary ABI and Stack Frame
 
-更新日: 2026-11-25
+更新日: 2026-12-08
 
 ## Status and Scope
 
@@ -10,7 +10,7 @@
 
 **SDCC `__sdcccall(0)`** は将来の追加 compatibility profile 候補であり、既定 ABI ではない。stack-only、caller cleanup、16-bit `HL` return は近いが、8-bit return、argument layout、hidden aggregate-return slot を独立に検証する必要がある。
 
-内部 TS ABI の stack/frame、call/return、byte-packed aggregate layout は source-path CP/M runtime で確認済みである。register preservation は external ABI 契約としては未確定であり、利用してはならない。
+内部 TS ABI の stack/frame、call/return、byte-packed aggregate layout は source-path CP/M runtime で確認済みである。A6の通常C呼出しでは汎用registerをcaller-clobberedとし、external object互換とは区別する。
 
 ## Data Layout
 
@@ -111,9 +111,9 @@ Small-C proof obligations are: 8/16-bit return register, argument push order and
 
 | register | current use | contractual status |
 | --- | --- | --- |
-| `HL` | expression result, address calculation, scalar/pointer return | defined for return; temporary use otherwise |
-| `DE`, `BC`, `AF` | emitter/helper temporaries | clobber contract not yet formalized |
-| `IX`, `IY` | not used as frame pointer by current emitter | preservation not specified |
+| `HL` | expression result, address calculation, scalar/pointer return | caller-clobbered; return value in HL |
+| `DE`, `BC`, `AF` | emitter/helper temporaries | caller-clobbered |
+| `IX`, `IY` | not used as frame pointer by current emitter | caller-clobbered; no general preservation promise |
 | `SP` | frame base and evaluation stack | must be balanced at every return/call boundary |
 
 ## Verification Matrix
@@ -129,10 +129,14 @@ Small-C proof obligations are: 8/16-bit return register, argument push order and
 | Small-C external assembler/object interoperability | compatibility profile | no direct external object test | P |
 | SDCC `__sdcccall(0)` interoperability | compatibility profile | no implementation/test | N |
 | byte-packed aggregate layout | semantic layout + emitter | unaligned `char`/`int`/`char` struct と union の by-value call/hidden-return CP/M test | S |
-| register preserved/clobbered set | none | no direct contract test | N |
+| register preserved/clobbered set | A6: AF/BC/DE/HL/IX/IY caller-clobbered, SP balanced | searchRuntime callback destroys all general registers while caller locals survive | S |
 | stack alignment | none required/defined | Z80 byte-addressable stack only | N |
 
 ## Non-Goals
+
+A6の詳細とcomparator境界は [search design](scc-search-design.md) を参照する。
+numeric helper固有のIX/IY保存とstartupのBIOS caller-context復元は、それぞれの既存契約を維持する。
+alternate register / I / R / IFFは一般C ABIの値受渡しAPIにしない。
 
 - This is not an ABI stability promise for external object modules yet.
 - External varargs、double、`%f`、VLA、および external object ABI interoperability は current contract の外である。

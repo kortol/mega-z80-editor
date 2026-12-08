@@ -269,7 +269,7 @@ function lowerGlobalArrayInitializer(
   }
   if (type.elementType === "int" && initializer?.kind === "list") {
     const values = flattenGlobalArrayInitializerItems(initializer, [type.length ?? 0, ...(type.dimensions ?? [])], "<array>").map((item) =>
-      item?.kind === "expr" && item.expr.kind === "const" ? `${item.expr.value}` : "0");
+      lowerGlobalWordInitializer(item, globalsByName));
     return values.join(",");
   }
   return lowerGlobalArrayInitializerBytes(
@@ -610,6 +610,8 @@ function lowerGlobalWordInitializer(initializer?: SourceInitializer, globalsByNa
     return "0";
   }
   if (initializer.kind === "expr") {
+    const constant = evaluateFloatConstant(initializer.expr);
+    if (constant) return `${constantIntValue(constant)}`;
     if (initializer.expr.kind === "compoundAddress") return `${initializer.expr.name}+0`;
     if (initializer.expr.kind === "addressOfExpr" && initializer.expr.expr.kind === "deref" && initializer.expr.expr.expr.kind === "compoundAddress") return `${initializer.expr.expr.expr.name}+0`;
     if (initializer.expr.kind === "const") {

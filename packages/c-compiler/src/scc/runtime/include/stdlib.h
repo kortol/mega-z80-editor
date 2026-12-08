@@ -14,6 +14,8 @@ void *malloc(size_t bytes);
 void free(void *pointer);
 void *calloc(size_t count, size_t bytes);
 void *realloc(void *pointer, size_t bytes);
+void qsort(void *base, size_t count, size_t width, int (*compare)(const void *, const void *));
+void *bsearch(const void *key, const void *base, size_t count, size_t width, int (*compare)(const void *, const void *));
 #endif
 
 #endif
