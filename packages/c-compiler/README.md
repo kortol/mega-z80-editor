@@ -48,13 +48,22 @@ package 同梱の prebuilt CRT REL と、full profile 用 `MZ80AR1` archive を 
 `<stddef.h>`、`<stdarg.h>`、`<stdio.h>`、`<stdlib.h>`、`<string.h>`、`<mz80.h>` である。
 `<stdarg.h>` は TS SCC の internal variadic ABI 専用で、external Z80SCC variadic ABI とは互換でない。
 
-TS compiler の optional numeric module は `features: [fixed]` / `[bcd]` / `[fixed, bcd]` で選択する。
-既定は無効。CLI は `--runtime-feature fixed` / `--runtime-feature bcd` を指定する。
+TS compiler の optional numeric module は `features` で fixed / bcd / float を独立に選択する。
+既定は無効。CLI は `--runtime-feature <name>` を繰り返して指定する。
 Q8.8、Q16.16 の四則演算・比較・整数変換・十進文字列の parse/format を提供する（N1 Slice 2）。
 16桁・小数4桁 BCD も四則演算・比較・整数／文字列変換に対応する。
 両 ABI の CP/M、raw、openMSX と縮小 tarball の clean-install 実行で検証する。
 module ごとに header/archive を分離し、build/pack 時の
-`MZ80_NUMERIC_MODULES=none|fixed|bcd|fixed,bcd` で配布物からも除外できる。
+`MZ80_NUMERIC_MODULES=none` または `fixed,bcd,float` の部分集合で配布物からも除外できる。
+通常配布は3 moduleのassetを同梱する。
+
+F1は4/4 Slice（100%）を完了した。`float` は4-byte binary32の格納・型付き引数/戻り値・四則演算・比較・整数変換・文字列変換を提供する。
+decimal literal は `1.25f` のように f/F を付ける。nearest-even、subnormal、NaN/∞、signed zeroを扱い、
+compound assignmentとprefix/postfixも利用できる。`double`、`%f`、floatを可変引数へ渡す呼出しは未対応。
+[3元連立方程式サンプル](docs/examples/float-equations3.c)を両ABIで実行でき、解・行交換・特異行列・残差を確認する。
+`mz80_f32_v1_parse` / `mz80_f32_v1_format` はpointerで値を受け渡し、9桁の科学表記を出力する。
+両TS ABIのCP/M検証と詳細な境界は [F1 design](docs/scc-float-design.md) を参照する。
+raw、MSX RAM、16/32KiB ROM、startupも検証済み。16KiB ROMでは演算・搬送、32KiBでは文字列変換も検証する。
 
 設定、bundled header、raw hook、MSX exit mode の詳細は
 [docs/scc-runtime-guide.md](docs/scc-runtime-guide.md) を参照してください。

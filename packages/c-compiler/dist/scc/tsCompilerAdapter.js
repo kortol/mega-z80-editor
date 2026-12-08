@@ -84,7 +84,15 @@ function compileFromSource(logger, opts, abi) {
     const relFile = opts.outputRelFile ? node_path_1.default.resolve(opts.outputRelFile) : node_path_1.default.join(stageDir, `${stem}.rel`);
     const sourceText = node_fs_1.default.readFileSync(resolvedInput, "utf8");
     const preprocessed = (0, tsPreprocessor_1.preprocessTsCSource)(sourceText, resolvedInput, opts);
-    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput);
+    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput, { floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
+    const usesFloat = (value) => {
+        if (!value || typeof value !== "object")
+            return false;
+        const node = value;
+        return node.kind === "floatConst" || (node.kind === "scalar" && node.name === "float") || node.elementType === "float" || node.pointee === "float" || Object.values(node).some(usesFloat);
+    };
+    if (usesFloat(parsed) && !opts.runtimeFeatures?.includes("float"))
+        throw new Error("Runtime feature 'float' must be selected for C float");
     const bound = (0, tsFrontendSemantic_1.analyzeProgram)(parsed, preprocessed.sourceText, resolvedInput, { runtimeVariadicNames: preprocessed.runtimeVariadicNames });
     const startupEntry = opts.startupEntry ? bound.functions.find(fn => fn.name === opts.startupEntry) : undefined;
     if (opts.startupEntry && bound.globals.some(global => global.name === opts.startupEntry))

@@ -1,4 +1,4 @@
-export type ScalarType = "char" | "int";
+export type ScalarType = "char" | "int" | "float";
 export type AggregateKind = "struct" | "union";
 export type TypeQualifiers = {
   isConst?: boolean;
@@ -74,6 +74,7 @@ export type SourceType =
 
 export type SourceProgram = {
   kind: "program";
+  functionDeclarations?: Array<Omit<SourceFunction, "body">>;
   aggregates: SourceAggregateDef[];
   globals: SourceGlobalDecl[];
   functions: SourceFunction[];
@@ -324,6 +325,7 @@ export type SourceForInit =
   };
 
 export type SourceExpr =
+  | { kind: "floatConst"; bits: number }
   | { kind: "compoundAddress"; name: string; initializers: SourceSimpleStmt[] }
   | { kind: "const"; value: number }
   | { kind: "string"; value: string }
@@ -374,4 +376,4 @@ export type SourceExpr =
   | { kind: "cast"; type: SourceType; expr: SourceExpr }
   | { kind: "comma"; left: SourceExpr; right: SourceExpr }
   | { kind: "conditional"; condition: SourceExpr; thenExpr: SourceExpr; elseExpr: SourceExpr }
-  | { kind: "binary"; left: SourceExpr; right: SourceExpr; op: BinaryOp };
+  | { kind: "binary"; left: SourceExpr; right: SourceExpr; op: BinaryOp; isUnaryNegation?: boolean; isUnaryPlus?: boolean; isCompoundAssignment?: boolean };

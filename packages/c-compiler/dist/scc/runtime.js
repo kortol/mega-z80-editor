@@ -96,9 +96,9 @@ function getBundledSccRuntime(selection) {
     if (typeof selection !== "string") {
         for (const feature of (0, runtimeFeatures_1.requireNumericFeatures)(selection.features)) {
             const root = getBundledRuntimeIncludeDirs(selection).find((entry) => entry.endsWith(node_path_1.default.join(feature, "include")));
-            source += "\n" + node_fs_1.default.readFileSync(node_path_1.default.join(root, "..", "constructors.scc.asm"), "utf8");
-            source += "\n" + node_fs_1.default.readFileSync(node_path_1.default.join(root, "..", "cpu.scc.asm"), "utf8");
-            for (const name of runtimeFeatures_1.NUMERIC_C_MEMBERS)
+            for (const name of (0, runtimeFeatures_1.numericAssemblyMembers)(feature))
+                source += "\n" + node_fs_1.default.readFileSync(node_path_1.default.join(root, "..", `${name}.scc.asm`), "utf8");
+            for (const name of (0, runtimeFeatures_1.numericCMembers)(feature))
                 source += "\n" + node_fs_1.default.readFileSync(node_path_1.default.join(root, "..", `${name}.generated.scc.asm`), "utf8");
         }
     }

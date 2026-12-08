@@ -4,6 +4,8 @@ exports.staticFrameEntry = staticFrameEntry;
 exports.emitProgram = emitProgram;
 exports.lowerFunctionIR = lowerFunctionIR;
 function staticFrameEntry(name) {
+    if (name.startsWith("__ts_f32_v1_"))
+        return name.replace("__ts_f32_v1_", "__ts_static_frame_f32_v1_");
     return name === "main" ? name : `__ts_static_frame_v1_${name}`;
 }
 function emitProgram(spec) {
@@ -58,7 +60,7 @@ function lowerFunctionIR(fn) {
         ...(fn.abi === "ts-static-frame" ? {
             staticFrame: {
                 label: `.__ts_sf_${fn.name}`,
-                size: layout.localBytes + 2 + fn.params.length * 2,
+                size: layout.localBytes + 2 + fn.params.reduce((total, width) => total + getParamStackBytes(width), 0),
                 params: fn.params.map((width, index) => ({ offset: layout.paramOffsets[index], width })),
             },
         } : {}),
@@ -84,6 +86,8 @@ function lowerStmtIR(stmt, layout, state, loop) {
         case "assignLocalExpr": {
             const offset = getLocalOffset(layout, stmt.slot);
             const expr = lowerExprIR(stmt.expr, layout);
+            if (stmt.width === 4)
+                return [{ kind: "materializeAggregateProducer", destination: { kind: "localSlot", offset, size: 4 }, source: { kind: "aggregateAddress", pointer: expr, size: 4 } }];
             return stmt.width === 1
                 ? [{ kind: "storeExprToLocalByte", offset, expr }]
                 : [{ kind: "storeExprToLocalWord", offset, expr }];
@@ -257,6 +261,8 @@ function allocateNumericLabel(state) {
     return label;
 }
 function lowerExprIR(expr, layout) {
+    if (expr.kind === "argAddress")
+        return { kind: "localAddress", offset: getParamOffset(layout, expr.slot) };
     if (expr.kind === "initializedAddress")
         return {
             kind: "initializedAddress",
@@ -434,6 +440,7 @@ function lowerAggregateProducerIR(expr, layout) {
                 target: lowerExprIR(expr.target, layout),
                 args: expr.args?.map((arg) => lowerCallArgIR(arg, layout)),
                 size: expr.size,
+                ...(expr.floatReturn ? { floatReturn: true } : {}),
                 ...(expr.isVariadic ? { isVariadic: true } : {}),
             };
         case "call":
@@ -442,6 +449,7 @@ function lowerAggregateProducerIR(expr, layout) {
                 target: expr.target,
                 args: expr.args?.map((arg) => lowerCallArgIR(arg, layout)),
                 size: expr.size,
+                ...(expr.floatReturn ? { floatReturn: true } : {}),
                 ...(expr.isVariadic ? { isVariadic: true } : {}),
             };
         case "comma":
@@ -507,7 +515,7 @@ function lowerAggregateConsumerIR(consumer, layout) {
 function lowerCallArgIR(arg, layout) {
     switch (arg.kind) {
         case "expr":
-            return { kind: "expr", expr: lowerExprIR(arg.expr, layout) };
+            return { kind: "expr", expr: lowerExprIR(arg.expr, layout), ...(arg.width ? { width: arg.width } : {}) };
         case "aggregateConsumer":
             return { kind: "aggregateConsumer", consumer: lowerAggregateConsumerIR(arg.consumer, layout) };
         default:
@@ -523,9 +531,13 @@ function layoutFunction(fn) {
     }
     const localBytes = localRunning;
     const paramOffsets = [];
-    let preceding = 0;
+    let preceding = fn.floatReturn ? 2 : 0;
     for (let index = 0; index < fn.params.length; index += 1) {
         if (fn.isVariadic) {
+            if (fn.floatReturn && index === fn.params.length - 1) {
+                paramOffsets.push(localBytes + 2);
+                continue;
+            }
             // Variadic calls push every slot right-to-left, so fixed parameters are
             // laid out in declaration order immediately after the return address.
             paramOffsets.push(localBytes + 2 + preceding);
@@ -545,8 +557,8 @@ function layoutFunction(fn) {
         variadicStartOffset: localBytes + 2 + fn.params.reduce((total, width) => total + getParamStackBytes(width), 0),
     };
 }
-function getParamStackBytes(_width) {
-    return 2;
+function getParamStackBytes(width) {
+    return width === 4 ? 4 : 2;
 }
 function getLocalOffset(layout, slot) {
     return layout.localOffsets[slot] ?? 0;
@@ -735,6 +747,10 @@ function emitCallExpr(target, args, ctx, isVariadic = false) {
         for (let index = args.length - 1; index >= 0; index -= 1) {
             const param = frame.params[index];
             lines.push("\tpop\thl");
+            if (param.width === 4) {
+                lines.push(`\tld\t(${frame.label}+${param.offset}),hl`, "\tpop\thl", `\tld\t(${frame.label}+${param.offset + 2}),hl`);
+                continue;
+            }
             if (param.width === 1)
                 lines.push("\tld\ta,l", `\tld\t(${frame.label}+${param.offset}),a`);
             else
@@ -745,7 +761,7 @@ function emitCallExpr(target, args, ctx, isVariadic = false) {
     if (args.length === 0) {
         return [`\tcall\t${target}`];
     }
-    return [...emitPushArgs(args, ctx, isVariadic), `\tcall\t${target}`, ...Array.from({ length: args.length }, () => "\tpop\tbc")];
+    return [...emitPushArgs(args, ctx, isVariadic), `\tcall\t${target}`, ...Array.from({ length: callArgumentBytes(args) / 2 }, () => "\tpop\tbc")];
 }
 function emitIndirectCallExpr(target, args, ctx, isVariadic = false) {
     // Keep arguments on the caller stack, then evaluate the jump target with
@@ -753,13 +769,16 @@ function emitIndirectCallExpr(target, args, ctx, isVariadic = false) {
     // into HL whenever an indirect call had one or more arguments.
     const lines = emitPushArgs(args, ctx, isVariadic);
     const returnLabel = allocateExprLabel(ctx);
-    lines.push(...emitExprToHl(target, { ...ctx, stackDelta: ctx.stackDelta + args.length * 2 }));
+    lines.push(...emitExprToHl(target, { ...ctx, stackDelta: ctx.stackDelta + callArgumentBytes(args) }));
     lines.push(`\tld\tde,#${returnLabel}`);
     lines.push("\tpush\tde");
     lines.push("\tjp\t(hl)");
     lines.push(`${returnLabel}:`);
-    lines.push(...Array.from({ length: args.length }, () => "\tpop\tbc"));
+    lines.push(...Array.from({ length: callArgumentBytes(args) / 2 }, () => "\tpop\tbc"));
     return lines;
+}
+function callArgumentBytes(args) {
+    return args.reduce((total, arg) => total + (arg.kind === "expr" && arg.width === 4 ? 4 : 2), 0);
 }
 function emitPushArgs(args, ctx, isVariadic = false) {
     const lines = [];
@@ -767,6 +786,12 @@ function emitPushArgs(args, ctx, isVariadic = false) {
     for (const arg of isVariadic ? [...args].reverse() : args) {
         if (arg.kind === "expr") {
             lines.push(...emitExprToHl(arg.expr, { ...ctx, stackDelta }));
+            if (arg.width === 4) {
+                // Snapshot the value before evaluating the next argument.
+                lines.push("\tld\te,(hl)", "\tinc\thl", "\tld\td,(hl)", "\tinc\thl", "\tld\tc,(hl)", "\tinc\thl", "\tld\tb,(hl)", "\tpush\tbc", "\tpush\tde");
+                stackDelta += 4;
+                continue;
+            }
         }
         else {
             lines.push(...emitAggregateProducerConsumer(arg.consumer.source, { kind: "addressArg", tempOffset: arg.consumer.tempOffset }, { ...ctx, stackDelta }));
@@ -1087,9 +1112,7 @@ function emitIncDecLocalWordExpr(offset, step, op, mode, ctx) {
         "\tinc\thl",
         "\tld\td,(hl)",
         ...(mode === "postfix" ? ["\tpush\tde"] : []),
-        ...(op === "++"
-            ? step === 2 ? ["\tinc\tde", "\tinc\tde"] : ["\tinc\tde"]
-            : step === 2 ? ["\tdec\tde", "\tdec\tde"] : ["\tdec\tde"]),
+        ...Array.from({ length: step }, () => op === "++" ? "\tinc\tde" : "\tdec\tde"),
         "\tld\t(hl),d",
         "\tdec\thl",
         "\tld\t(hl),e",
@@ -1395,11 +1418,24 @@ function getAggregateAssignEffectDestination(source) {
     return { kind: "pointer", pointer: { kind: "globalAddress", name: source.effectDestination.name }, size: source.size };
 }
 function emitAggregateCallToDestination(source, destination, ctx) {
-    const args = [{ kind: "expr", expr: getAggregateDestinationPointerExpr(destination) }, ...(source.args ?? [])];
+    const destinationArg = { kind: "expr", expr: getAggregateDestinationPointerExpr(destination) };
+    const args = source.floatReturn ? [...(source.args ?? []), destinationArg] : [destinationArg, ...(source.args ?? [])];
+    // A float destination is always the nearest slot, including variadic calls.
+    if (source.floatReturn && source.isVariadic) {
+        const userArgs = source.args ?? [];
+        const lines = [...emitPushArgs(userArgs, ctx, true), ...emitPushArgs([destinationArg], { ...ctx, stackDelta: ctx.stackDelta + callArgumentBytes(userArgs) })];
+        if (source.kind === "indirectCall") {
+            const label = allocateExprLabel(ctx);
+            lines.push(...emitExprToHl(source.target, { ...ctx, stackDelta: ctx.stackDelta + callArgumentBytes(args) }), `\tld\tde,#${label}`, "\tpush\tde", "\tjp\t(hl)", `${label}:`);
+        }
+        else
+            lines.push(`\tcall\t${source.target}`);
+        return [...lines, ...Array.from({ length: callArgumentBytes(args) / 2 }, () => "\tpop\tbc")];
+    }
     if (source.kind === "indirectCall") {
         return emitIndirectCallExpr(source.target, args, ctx, source.isVariadic);
     }
-    return [...emitPushArgs(args, ctx, source.isVariadic), `\tcall\t${source.target}`, ...Array.from({ length: args.length }, () => "\tpop\tbc")];
+    return emitCallExpr(source.target, args, ctx, source.isVariadic);
 }
 function getAggregateDestinationPointerExpr(destination) {
     switch (destination.kind) {
@@ -1472,24 +1508,13 @@ function emitAggregateCopyFromGlobal(name, targetOffset, size, ctx) {
     return lines;
 }
 function emitAggregateCopyFromPointerToPointer(sourcePointer, targetPointer, size, ctx) {
-    const lines = [];
-    for (let index = 0; index < size; index += 1) {
-        lines.push(...emitAssignDerefByteExpr({
-            kind: "pointerAdd",
-            pointer: targetPointer,
-            index: { kind: "const", value: index },
-            scale: 1,
-        }, {
-            kind: "derefByte",
-            pointer: {
-                kind: "pointerAdd",
-                pointer: sourcePointer,
-                index: { kind: "const", value: index },
-                scale: 1,
-            },
-        }, ctx));
-    }
-    return lines;
+    // Both addresses can contain calls and side effects. Evaluate each once.
+    return [
+        ...emitExprToHl(sourcePointer, ctx), "\tpush\thl",
+        ...emitExprToHl(targetPointer, { ...ctx, stackDelta: ctx.stackDelta + 2 }),
+        "\tex\tde,hl", "\tpop\thl",
+        ...(size ? [`\tld\tbc,#${size}`, "\tldir"] : []),
+    ];
 }
 function emitAggregateCopyLocalToGlobal(sourceOffset, targetName, size, ctx) {
     const lines = [];

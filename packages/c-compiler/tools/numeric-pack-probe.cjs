@@ -7,7 +7,7 @@ const api=require('@mz80/c-compiler');
 const requested=process.argv[2]==='none'?[]:process.argv[2].split(',');
 assert.deepEqual(api.availableNumericFeatures(),requested);
 const source=fs.readFileSync(path.join(__dirname,'numeric-probe.c'),'utf8');
-const selections=[[],...requested.map(name=>[name]),...(requested.length===2?[requested]:[])];
+const selections=[[],...requested.map(name=>[name]),...(requested.length>=2?[requested]:[])];
 const measurements=[];
 for(const features of selections)for(const abi of ['ts-internal','ts-static-frame'])for(const profile of ['lite','full']){
   const name=[features.join('+')||'none',abi,profile].join('-');
@@ -17,13 +17,18 @@ for(const features of selections)for(const abi of ['ts-internal','ts-static-fram
   api.compileSccProgram(createLogger('quiet'),{inputFile,outputFile,tempDir:path.join(directory,'stage'),runtime:{platform:'cpm',profile,features},com:true,map:true},{compilerAdapter:new api.TsSccCompilerAdapter({abi})});
   const core=new Z80DebugCore(false);core.setCpm22Enabled(true);core.setAllowOutOfImage(true);core.loadImage(fs.readFileSync(outputFile),0x100);core.setEntry(0x100);
   assert.equal(core.run(100000000).reason,'BDOS 0: terminate');
-  assert.equal(core.getOutput(),(features.includes('fixed')?'1.25\n':'')+(features.includes('bcd')?'1.2500\n':'')+'CORE\n');
+  assert.equal(core.getOutput(),(features.includes('float')?'1.25000000e+00\n':'')+(features.includes('fixed')?'1.25\n':'')+(features.includes('bcd')?'1.2500\n':'')+'CORE\n');
   const map=fs.readFileSync(outputFile.replace(/\.com$/,'.map'),'utf8');
   assert.equal(map.includes('MZ80_Q16_V1_DIV'),features.includes('fixed'));
   assert.equal(map.includes('MZ80_BCD_V1_DIV'),features.includes('bcd'));
+  if(features.includes('float')){
+    const address=parseInt(/^FLOAT_RESULT\s*= \$([0-9a-f]+)/im.exec(map)[1],16);
+    assert.deepEqual(core.readMemory(address,4),[0,0,160,63]);
+  }
+  assert.equal(map.includes('MZ80_F32_V1_TRANSPORT'),false);
   if(abi==='ts-internal'&&profile==='lite')measurements.push({features,imageBytes:fs.statSync(outputFile).size});
 }
-for(const feature of ['fixed','bcd'])if(!requested.includes(feature)){
+for(const feature of ['fixed','bcd','float'])if(!requested.includes(feature)){
   assert.throws(()=>api.getBundledRuntimeArtifacts({platform:'cpm',profile:'lite',features:[feature]}),/not included/);
   assert.throws(()=>api.getBundledSccRuntime({platform:'cpm',profile:'lite',features:[feature]}),/not included/);
   const directory=path.join(__dirname,'rejected-'+feature);fs.mkdirSync(directory,{recursive:true});

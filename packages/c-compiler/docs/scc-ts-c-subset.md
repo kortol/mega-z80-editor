@@ -1,6 +1,6 @@
 # TsSccCompiler C Subset Feature Inventory
 
-更新日: 2026-10-20
+更新日: 2026-12-03
 
 ## Purpose
 
@@ -32,11 +32,24 @@ non-scalar array element と2-D aggregate array の実装設計は [scc-ts-array
 
 ### Explicitly out of scope
 
-- `long`、浮動小数点、complex、atomic、bit-field、flexible array member。
+- `long`、既定profileの浮動小数点、complex、atomic、bit-field、flexible array member。
 - VLA。
 - Full preprocessor、完全な linkage/storage-duration、ISO C の全 conversion rule。
 
 これらは `N` だが、失敗時は legacy compiler へ自動フォールバックせず TypeScript compiler の診断として扱う。
+
+### Optional F1 extension
+
+`runtime.features: [float]` を指定したTS source pathは、固定8/16-bit inventoryと別に以下を提供する。
+検証の正本は `floatTransport.test.ts` / `floatRuntime.test.ts` / `floatText.test.ts` とCLIの `floatIntegration.test.ts`。
+F1全体の進捗は [F1 design](scc-float-design.md) で管理し、このinventoryの既定scopeの分母を変えない。
+
+| id | feature | Parser | Semantic | Lowering/emit | Runtime | status | boundary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| F01 | binary32 literal/storage/copy/typed call/return | S | S | S | S | S | F1 Slice 1。両ABI CP/M、internal再帰/indirect/aggregate、CLI/project |
+| F02 | float arithmetic/comparison/runtime integer conversion | S | S | S | S | S | Slice 2。nearest-even、非正規数、特殊値、compound/incdec、deterministic folding。両ABI CP/M |
+| F03 | double / float varargs promotion / `%f` | N | N | N | N | N | 別milestone。float fixed parameterとinteger varargsは対応 |
+| F04 | decimal parse / 9-digit scientific format | - | S | S | S | S | Slice 3。pointer API、nearest-even、エラー時出力不変、両ABI CP/Mの3元連立方程式 |
 
 ## C Subset Feature Matrix
 
@@ -150,7 +163,7 @@ Matrix notes:
 | X28 | indirect call `fp(args)`, `(*p)(args)`, `f()(args)` | local/file-scope/function-pointer field target, `F *`+, function-pointer return | S | S | S | S | S | multi-level `F *` local/array/parameter, typedef field targets, plus 3-D/4-D local/global/parameter/field/typedef function-pointer element calls are runtime-covered |
 | X29 | aggregate producer expression | aggregate ref, call, assignment result, conditional, comma | S | S | S | S | S | dedicated producer/consumer representation |
 | X30 | aggregate consumer | field read/address, call argument, initializer, return | S | S | S | S | S | not a general scalar-expression conversion |
-| X31 | unsupported expression forms | statement expression, generic selection, `typeof`, floating literal | N | N | N | N | N | outside current C Subset |
+| X31 | unsupported expression forms | statement expression, generic selection, `typeof`, floating literal in default profile | N | N | N | N | N | optional float transport is tracked separately in F1 |
 
 ### Expression Rejection Policy
 

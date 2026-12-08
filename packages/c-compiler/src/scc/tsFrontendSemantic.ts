@@ -26,6 +26,8 @@ import {
 } from "./tsFrontendAst";
 import { throwDiagnostic } from "./tsFrontendDiagnostics";
 import { ValueWidth } from "./tsProgram";
+import { normalizeFloatExpression, validateFloatTransport } from "./floatSemantic";
+import { evaluateFloatConstant } from "./floatConstants";
 
 export type SemanticScalarType = {
   kind: "scalar";
@@ -182,6 +184,14 @@ export type BoundForInit =
   | { kind: "staticDecl" };
 
 export type BoundExpr =
+  | { kind: "floatUpdate"; pointer: BoundExpr; right: BoundExpr; op: "+" | "-" | "*" | "/"; mode: "prefix" | "postfix"; type: SemanticScalarType }
+  | { kind: "floatBinary"; left: BoundExpr; right: BoundExpr; op: "+" | "-" | "*" | "/"; type: SemanticScalarType }
+  | { kind: "floatCompare"; left: BoundExpr; right: BoundExpr; op: CompareOp; type: SemanticScalarType }
+  | { kind: "floatConvert"; expr: BoundExpr; type: SemanticScalarType }
+  | { kind: "floatTruth"; expr: BoundExpr; type: SemanticScalarType }
+  | { kind: "floatNeg"; expr: BoundExpr; type: SemanticScalarType }
+  | { kind: "paramAddress"; symbol: BoundParamSymbol; type: SemanticPointerType }
+  | { kind: "floatConst"; bits: number; type: SemanticScalarType }
   | { kind: "compoundAddress"; initializers: BoundStmt[]; address: BoundExpr; type: SemanticPointerType }
   | { kind: "const"; value: number; type: SemanticScalarType }
   | { kind: "string"; value: string; type: SemanticScalarType }
@@ -271,12 +281,20 @@ export function analyzeProgram(program: SourceProgram, sourceText: string, file?
   currentAggregateLayouts = buildAggregateLayouts(program.aggregates, sourceText, file);
   currentRuntimeVariadicNames = options.runtimeVariadicNames ?? new Set();
   const functionSymbols = new Map<string, BoundFunctionSymbol>();
+  const definedFunctionNames = new Set<string>();
+  for (const fn of program.functionDeclarations ?? []) functionSymbols.set(fn.name, { kind: "function", name: fn.name, returnType: toSemanticType(fn.returnType), params: fn.params.map(param => toSemanticType(param.type)) });
   for (const fn of program.functions) {
-    if (functionSymbols.has(fn.name)) {
+    if (definedFunctionNames.has(fn.name)) {
       throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset does not support duplicate function '${fn.name}()'.`, {
         file,
         offset: 0,
       });
+    }
+    definedFunctionNames.add(fn.name);
+    const declaration = (program.functionDeclarations ?? []).find(decl => decl.name === fn.name);
+    if (declaration) {
+      const signature = (value: typeof declaration) => JSON.stringify({ returnType: value.returnType, params: value.params.map(param => param.type) }, (key, value) => key === "qualifiers" ? undefined : value);
+      if (signature(declaration) !== signature(fn)) throw new Error(`float prototype/definition signature mismatch for '${fn.name}'`);
     }
     functionSymbols.set(fn.name, {
       kind: "function",
@@ -288,14 +306,19 @@ export function analyzeProgram(program: SourceProgram, sourceText: string, file?
   }
   const globals = program.globals.map((globalDecl) => analyzeGlobalDecl(globalDecl, sourceText, file));
 
-  return {
+  const result: BoundProgram = {
     kind: "boundProgram",
     globals,
     functions: program.functions.map((fn) => analyzeFunction(fn, globals, functionSymbols, sourceText, file)),
   };
+  validateFloatTransport(result);
+  return result;
 }
 
 function analyzeGlobalDecl(globalDecl: SourceGlobalDecl, sourceText: string, file?: string): BoundGlobalSymbol {
+  if (globalDecl.initializer?.kind === "expr" && globalDecl.initializer.expr.kind === "sizeofType") {
+    globalDecl = { ...globalDecl, initializer: { kind: "expr", expr: { kind: "const", value: getTypeStorageBytes(globalDecl.initializer.expr.type) } } };
+  }
   return {
     kind: "global",
     name: globalDecl.name,
@@ -381,6 +404,9 @@ function analyzeBlock(
       });
     }
     if (declaration.isStatic) {
+      if (declaration.initializer?.kind === "expr" && declaration.initializer.expr.kind === "sizeofType") {
+        declaration.initializer = { kind: "expr", expr: { kind: "const", value: getTypeStorageBytes(declaration.initializer.expr.type) } };
+      }
       if (declaration.initializer && !isStaticStorageInitializer(declaration.initializer)) {
         throwDiagnostic(sourceText, `TsSccCompilerAdapter C Subset requires a static-data initializer for static local '${declaration.name}' in ${functionName}().`, {
           file,
@@ -419,6 +445,7 @@ function isStaticStorageInitializer(initializer: SourceInitializer): boolean {
   if (initializer.kind === "list") {
     return initializer.items.every((item) => isStaticStorageInitializer(item));
   }
+  if (evaluateFloatConstant(initializer.expr)) return true;
   switch (initializer.expr.kind) {
     case "const":
     case "string":
@@ -563,6 +590,10 @@ function analyzeStmt(
       };
     case "assign": {
       const symbol = lookupVisible(scope, stmt.name);
+      if (symbol?.kind === "param" && symbol.type.kind === "scalar" && symbol.type.name === "float") {
+        assertModifiableType(symbol.type, `parameter '${stmt.name}'`, functionName, sourceText, file);
+        return { kind: "expr", expr: { kind: "derefAssign", pointer: { kind: "paramAddress", symbol, type: toSemanticPointerType("float") }, expr: analyzeExpr(stmt.expr, scope, functionSymbols, functionName, sourceText, file), type: symbol.type } };
+      }
       if (!symbol || (symbol.kind !== "local" && symbol.kind !== "global") || symbol.type.kind === "array") {
         throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset only supports assignment to local/global scalar or pointer symbols, got '${stmt.name}'.`, {
           file,
@@ -1098,14 +1129,14 @@ function analyzeArrayAssignStmt(
       },
     };
   }
-  if (symbol.type.elementType === "int") {
+  if (symbol.type.elementType !== "char") {
     return {
       kind: "expr",
       expr: {
         kind: "derefAssign",
         pointer: makeArrayElementPointer(symbol, boundIndex),
         expr: analyzeExpr(expr, scope, functionSymbols, functionName, sourceText, file),
-        type: toSemanticScalarType("int"),
+        type: toSemanticScalarType(symbol.type.elementType),
       },
     };
   }
@@ -1155,14 +1186,14 @@ function analyzeIndexedAssignStmt(
         },
       };
     }
-    if (symbol.type.elementType === "int") {
+    if (symbol.type.elementType !== "char") {
       return {
         kind: "expr",
         expr: {
           kind: "derefAssign",
           pointer: makeArrayElementPointer(symbol, boundIndex),
           expr: analyzeExpr(expr, scope, functionSymbols, functionName, sourceText, file),
-          type: toSemanticScalarType("int"),
+          type: toSemanticScalarType(symbol.type.elementType),
         },
       };
     }
@@ -1201,14 +1232,14 @@ function analyzeIndexedAssignSimpleStmt(
   if (symbol && symbol.kind === "global" && symbol.type.kind === "array") {
     assertModifiableArrayElement(symbol.type, `array element '${name}[...]'`, functionName, sourceText, file);
     const boundIndex = analyzeExpr(index, scope, functionSymbols, functionName, sourceText, file);
-    if (symbol.type.elementType === "int") {
+    if (symbol.type.elementType !== "char") {
       return {
         kind: "expr",
         expr: {
           kind: "derefAssign",
           pointer: makeArrayElementPointer(symbol, boundIndex),
           expr: analyzeExpr(expr, scope, functionSymbols, functionName, sourceText, file),
-          type: toSemanticScalarType("int"),
+          type: toSemanticScalarType(symbol.type.elementType),
         },
       };
     }
@@ -2294,7 +2325,13 @@ function analyzeDiscardedExpr(expr: SourceExpr, scope: Scope, functions: Map<str
   }
 }
 
-function analyzeExpr(
+function analyzeExpr(...args: Parameters<typeof analyzeExprCore>): BoundExpr {
+  const result = analyzeExprCore(...args);
+  if (args[0].kind === "binary" && args[0].isCompoundAssignment) Object.defineProperty(result, "isCompoundAssignment", { value: true, configurable: true });
+  return result;
+}
+
+function analyzeExprCore(
   expr: SourceExpr,
   scope: Scope,
   functionSymbols: Map<string, BoundFunctionSymbol>,
@@ -2312,6 +2349,8 @@ function analyzeExpr(
     }
     case "const":
       return { kind: "const", value: expr.value, type: toSemanticScalarType("int") };
+    case "floatConst":
+      return { ...expr, type: toSemanticScalarType("float") };
     case "string":
       return { kind: "string", value: expr.value, type: toSemanticScalarType("int") };
     case "vaStart": {
@@ -2355,6 +2394,7 @@ function analyzeExpr(
     }
     case "addressOf": {
       const symbol = lookupVisible(scope, expr.name);
+      if (symbol?.kind === "param" && symbol.type.kind === "scalar" && symbol.type.name === "float") return { kind: "paramAddress", symbol, type: toSemanticPointerType("float") };
       if (!symbol) {
         const functionSymbol = functionSymbols.get(expr.name);
         if (functionSymbol) {
@@ -2417,13 +2457,16 @@ function analyzeExpr(
       if (isAggregateFieldAccessExpr(expr.expr) && target.type.kind === "pointer" && target.kind !== "deref") {
         return target;
       }
-      if (target.kind === "localArrayElement") {
+      if (target.kind === "localArrayElement" || target.kind === "globalArrayElement") {
+        const pointee = target.type.name;
         return {
           kind: "pointerAdd",
-          pointer: { kind: "localAddress", symbol: target.symbol, type: toSemanticPointerType("char") },
+          pointer: target.kind === "globalArrayElement"
+            ? { kind: "globalAddress", symbol: target.symbol, type: toSemanticPointerType(pointee) }
+            : { kind: "localAddress", symbol: target.symbol, type: toSemanticPointerType(pointee) },
           index: target.index,
-          pointee: "char",
-          type: toSemanticPointerType("char"),
+          pointee,
+          type: toSemanticPointerType(pointee),
         };
       }
       if (target.kind === "paramArrayElement") {
@@ -2859,6 +2902,11 @@ function analyzeExpr(
     case "preIncDec":
     case "postIncDec": {
       const symbol = lookupVisible(scope, expr.name);
+      if (symbol && symbol.kind !== "function" && symbol.type.kind === "scalar" && symbol.type.name === "float") {
+        assertModifiableType(symbol.type, `object '${expr.name}'`, functionName, sourceText, file);
+        const pointer: BoundExpr = symbol.kind === "param" ? { kind: "paramAddress", symbol, type: toSemanticPointerType("float") } : symbol.kind === "global" ? { kind: "globalAddress", symbol, type: toSemanticPointerType("float") } : { kind: "localAddress", symbol, type: toSemanticPointerType("float") };
+        return { kind: "floatUpdate", pointer, right: { kind: "floatConst", bits: 1065353216, type: toSemanticScalarType("float") }, op: expr.op === "++" ? "+" : "-", mode: expr.kind === "postIncDec" ? "postfix" : "prefix", type: symbol.type };
+      }
       if (!symbol || symbol.kind !== "local" || symbol.type.kind === "array") {
         throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset only supports increment/decrement on local scalar/pointer symbols, got '${expr.name}'.`, {
           file,
@@ -2883,6 +2931,10 @@ function analyzeExpr(
     case "preArrayIncDec":
     case "postArrayIncDec": {
       const symbol = lookupVisible(scope, expr.name);
+      if (symbol?.kind === "global" && symbol.type.kind === "array" && symbol.type.elementType === "float" && !symbol.type.elementValueType && !symbol.type.dimensions?.length) {
+        assertModifiableArrayElement(symbol.type, `array '${expr.name}'`, functionName, sourceText, file);
+        return { kind: "floatUpdate", pointer: makeArrayElementPointer(symbol, analyzeExpr(expr.index, scope, functionSymbols, functionName, sourceText, file)), right: { kind: "floatConst", bits: 1065353216, type: toSemanticScalarType("float") }, op: expr.op === "++" ? "+" : "-", mode: expr.kind === "postArrayIncDec" ? "postfix" : "prefix", type: toSemanticScalarType("float") };
+      }
       if (!symbol || (symbol.kind !== "local" && symbol.kind !== "param") || (symbol.type.kind !== "array" && symbol.type.kind !== "pointer")) {
         throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset only supports increment/decrement on local/parameter char arrays or scalar pointers, got '${expr.name}[...]'.`, {
           file,
@@ -2911,13 +2963,13 @@ function analyzeExpr(
       if (symbol.kind === "local") {
         assertArrayIndexInBounds(boundIndex, expr.name, getSizedArrayLength(symbol.type), functionName, sourceText, file);
       }
-      if (symbol.type.elementType === "int") {
+      if (symbol.type.elementType !== "char") {
         return {
           kind: "derefIncDec",
           pointer: makeArrayElementPointer(symbol, boundIndex),
           op: expr.op,
           mode: expr.kind === "preArrayIncDec" ? "prefix" : "postfix",
-          type: toSemanticScalarType("int"),
+          type: toSemanticScalarType(symbol.type.elementType),
         };
       }
       return {
@@ -3001,6 +3053,10 @@ function analyzeExpr(
     }
     case "assign": {
       const symbol = lookupVisible(scope, expr.name);
+      if (symbol?.kind === "param" && symbol.type.kind === "scalar" && symbol.type.name === "float") {
+        assertModifiableType(symbol.type, `parameter '${expr.name}'`, functionName, sourceText, file);
+        return { kind: "derefAssign", pointer: { kind: "paramAddress", symbol, type: toSemanticPointerType("float") }, expr: analyzeExpr(expr.expr, scope, functionSymbols, functionName, sourceText, file), type: symbol.type };
+      }
       if (!symbol || (symbol.kind !== "local" && symbol.kind !== "global") || symbol.type.kind === "array") {
         throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset only supports assignment to local/global scalar or pointer symbols, got '${expr.name}'.`, {
           file,
@@ -3029,8 +3085,12 @@ function analyzeExpr(
         return analyzePointerIndexedAssignExpr(symbol, expr.index, expr.expr, scope, functionSymbols, functionName, sourceText, file);
       }
       if (symbol && symbol.kind === "global" && symbol.type.kind === "array") {
-        if (symbol.type.elementValueType) {
-          if (symbol.type.elementValueType.kind === "aggregate") {
+        if (symbol.type.elementType === "float" && !symbol.type.elementValueType) {
+          assertModifiableArrayElement(symbol.type, `array '${expr.name}'`, functionName, sourceText, file);
+          if (symbol.type.dimensions?.length) throw new Error("array row is not assignable");
+        }
+        if (symbol.type.elementValueType || symbol.type.elementType === "float") {
+          if (symbol.type.elementValueType?.kind === "aggregate") {
             throwDiagnostic(sourceText, `TsSccCompilerAdapter C Subset requires aggregate array assignments to be used as statements in ${functionName}().`, { file, offset: 0 });
           }
           const elementPointee = toArrayElementPointee(symbol.type);
@@ -3138,6 +3198,7 @@ function analyzeExpr(
         });
       }
       const source = analyzeExpr(expr.expr, scope, functionSymbols, functionName, sourceText, file);
+      if (targetType.kind === "scalar" && targetType.name === "float") return { kind: "cast", expr: source, type: targetType };
       if (targetType.kind === "pointer") {
         if (source.type.kind !== "pointer" && source.type.kind !== "scalar") {
           throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset only supports scalar/pointer casts in ${functionName}().`, {
@@ -3307,6 +3368,8 @@ function analyzeExpr(
           left,
           right,
           op: expr.op,
+          ...(expr.isUnaryNegation ? { isUnaryNegation: true } : {}),
+          ...(expr.isUnaryPlus ? { isUnaryPlus: true } : {}),
           type: toSemanticScalarType("int"),
         };
       }
@@ -3446,7 +3509,7 @@ function toSemanticScalarType(type: ScalarType, qualifiers?: TypeQualifiers): Se
   return {
     kind: "scalar",
     name: type,
-    width: type === "char" ? 1 : 2,
+    width: type === "char" ? 1 : type === "float" ? 4 : 2,
     ...(hasTypeQualifiers(qualifiers) ? { qualifiers } : {}),
   };
 }
@@ -3532,7 +3595,7 @@ function getTypeStorageBytes(type: SourceType): number {
     throw new Error("Void type has no storage bytes.");
   }
   if (type.kind === "scalar") {
-    return type.name === "char" ? 1 : 2;
+    return type.name === "char" ? 1 : type.name === "float" ? 4 : 2;
   }
   if (type.kind === "aggregate") {
     const layout = currentAggregateLayouts.get(`${type.aggregateKind}:${type.name}`);
@@ -3630,7 +3693,7 @@ function getArrayStorageBytes(type: SemanticArrayType | Extract<SourceType, { ki
 
 function getArrayElementStorageBytes(type: SemanticArrayType | Extract<SourceType, { kind: "array" }>): number {
   if (!type.elementValueType) {
-    return type.elementType === "char" ? 1 : 2;
+    return type.elementType === "char" ? 1 : type.elementType === "float" ? 4 : 2;
   }
   if (type.elementValueType.kind === "aggregate") {
     return "size" in type.elementValueType
@@ -3642,6 +3705,14 @@ function getArrayElementStorageBytes(type: SemanticArrayType | Extract<SourceTyp
 
 function getBoundExprStorageBytes(expr: BoundExpr): number {
   switch (expr.kind) {
+    case "floatConst": return 4;
+    case "floatBinary":
+    case "floatUpdate":
+    case "floatNeg": return 4;
+    case "floatCompare":
+    case "floatTruth":
+    case "floatConvert": return expr.type.width;
+    case "paramAddress": return 2;
     case "compoundAddress":
       return expr.type.width;
     case "const":
@@ -3707,14 +3778,14 @@ function getSourceExprStorageBytes(
   }
   if (expr.kind === "ref") {
     const symbol = lookupVisible(scope, expr.name);
-    if (!symbol || (symbol.kind !== "local" && symbol.kind !== "param")) {
+    if (!symbol || (symbol.kind !== "local" && symbol.kind !== "param" && symbol.kind !== "global")) {
       throwDiagnostic(sourceText, `TsSccCompilerAdapter Phase C subset does not know symbol '${expr.name}'.`, {
         file,
         offset: 0,
       });
     }
     return symbol.type.kind === "array"
-      ? (symbol.type.length ?? 2) * (symbol.type.elementType === "char" ? 1 : 2)
+      ? symbol.kind === "param" ? 2 : getArrayStorageBytes(symbol.type)
       : symbol.type.kind === "aggregate"
         ? symbol.type.size
         : symbol.type.kind === "void"
@@ -3724,6 +3795,7 @@ function getSourceExprStorageBytes(
         : symbol.type.width;
   }
   const boundExpr = analyzeExpr(expr, scope, functionSymbols, functionName, sourceText, file);
+  normalizeFloatExpression(boundExpr);
   return getBoundExprStorageBytes(boundExpr);
 }
 
@@ -3813,7 +3885,7 @@ function isZeroConstantExpr(expr: BoundExpr): boolean {
 function getPointerPointeeStride(pointee: PointerPointee): number {
   if (typeof pointee !== "string" && pointee.kind === "void") throw new Error("void pointer arithmetic is unsupported");
   if (typeof pointee === "string") {
-    return pointee === "char" ? 1 : 2;
+    return pointee === "char" ? 1 : pointee === "float" ? 4 : 2;
   }
   if (pointee.kind === "arrayPointer") {
     return getArrayPointerElementStorageBytes(pointee) * pointee.length;
@@ -3840,7 +3912,7 @@ function sameArrayPointerElementType(left?: import("./tsFrontendAst").ArrayPoint
 
 function getArrayPointerElementStorageBytes(type: import("./tsFrontendAst").ArrayPointerTypeRef): number {
   if (!type.elementValueType) {
-    return type.elementType === "char" ? 1 : 2;
+    return type.elementType === "char" ? 1 : type.elementType === "float" ? 4 : 2;
   }
   if (type.elementValueType.kind === "aggregate") {
     const layout = currentAggregateLayouts.get(`${type.elementValueType.aggregateKind}:${type.elementValueType.name}`);
@@ -3940,7 +4012,7 @@ function buildAggregateLayouts(
       throw new Error("Void type has no storage bytes.");
     }
     if (type.kind === "scalar") {
-      return type.name === "char" ? 1 : 2;
+      return type.name === "char" ? 1 : type.name === "float" ? 4 : 2;
     }
     if (type.kind === "pointer" || type.kind === "functionPointer") {
       return 2;

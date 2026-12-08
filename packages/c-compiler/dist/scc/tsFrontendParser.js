@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.parseProgram = parseProgram;
 exports.stripLineComments = stripLineComments;
 exports.parseExpression = parseExpression;
+const float32_1 = require("./float32");
 const tsFrontendDiagnostics_1 = require("./tsFrontendDiagnostics");
 const BINARY_PRECEDENCE = [
     { ops: ["||"] },
@@ -15,9 +16,10 @@ const BINARY_PRECEDENCE = [
     { ops: ["+", "-"] },
     { ops: ["*", "/", "%"] },
 ];
-function parseProgram(sourceText, file) {
+function parseProgram(sourceText, file, options = {}) {
     const normalized = stripLineComments(sourceText);
     const context = {
+        floatEnabled: options.floatEnabled ?? true,
         file,
         normalized,
         typedefs: new Map([["va_list", { kind: "pointer", pointee: "char" }]]),
@@ -46,6 +48,22 @@ function parseProgram(sourceText, file) {
     const aggregates = parseAggregateDefs(context);
     const globals = parseGlobalDecls(context, topLevelStatements);
     const functionEntries = [];
+    const functionDeclarations = [];
+    const containsFloatType = (value, seen = new Set()) => {
+        if (!value || typeof value !== "object")
+            return false;
+        const type = value;
+        if ((type.kind === "scalar" && type.name === "float") || type.elementType === "float" || type.pointee === "float")
+            return true;
+        if (type.kind === "aggregate") {
+            const key = `${type.aggregateKind}:${type.name}`;
+            if (seen.has(key))
+                return false;
+            seen.add(key);
+            return aggregates.find(def => def.aggregateKind === type.aggregateKind && def.name === type.name)?.fields.some(field => containsFloatType(field.type, seen)) ?? false;
+        }
+        return Object.values(type).some(child => containsFloatType(child, seen));
+    };
     const headerPattern = /\b(?:(?:static|extern)\s+)?((?:(?:(?:signed|unsigned)\s+)?(?:char|int|short)(?:\s+int)?)|void|(?:(?:struct|union|enum)\s+[A-Za-z_]\w*)|(?:[A-Za-z_]\w*))((?:\s*\*)*)\s*([A-Za-z_]\w*)\s*\(/g;
     let match;
     while ((match = headerPattern.exec(normalized)) !== null) {
@@ -56,6 +74,19 @@ function parseProgram(sourceText, file) {
             bodyStart += 1;
         }
         if (normalized[bodyStart] !== "{") {
+            if (normalized[bodyStart] === ";") {
+                const returnType = parseTypeText(context, `${match[1]}${match[2]}`);
+                const paramsText = normalized.slice(paramsStart, paramsEnd);
+                const entries = splitTopLevelArgs(paramsText);
+                const hasFloatParameter = entries.some(({ text }) => containsFloatType(parseTypeText(context, text.trim()) ?? parseTypeDeclarator(context, text.trim())?.type));
+                if (returnType && (containsFloatType(returnType) || hasFloatParameter)) {
+                    const namedParams = entries.map(({ text }, index) => {
+                        const type = parseTypeText(context, text.trim());
+                        return type && type.kind !== "void" ? `${text} __prototype_arg_${index}` : text;
+                    }).join(",");
+                    functionDeclarations.push({ kind: "function", name: match[3], returnType, params: parseParams(context, namedParams, match[3], match.index) });
+                }
+            }
             headerPattern.lastIndex = paramsEnd + 1;
             continue;
         }
@@ -82,7 +113,7 @@ function parseProgram(sourceText, file) {
         });
         headerPattern.lastIndex = bodyEnd + 1;
     }
-    const arrayPointerReturnPattern = /\b(?:(?:static|extern)\s+)?((?:(?:signed|unsigned)\s+)?(?:char|int|short)(?:\s+int)?)\s*\(\s*\*\s*([A-Za-z_]\w*)\s*\(/g;
+    const arrayPointerReturnPattern = /\b(?:(?:static|extern)\s+)?((?:(?:signed|unsigned)\s+)?(?:char|int|short|float)(?:\s+int)?)\s*\(\s*\*\s*([A-Za-z_]\w*)\s*\(/g;
     while ((match = arrayPointerReturnPattern.exec(normalized)) !== null) {
         const paramsStart = arrayPointerReturnPattern.lastIndex;
         const paramsEnd = findMatchingParenInText(normalized, paramsStart - 1);
@@ -188,6 +219,7 @@ function parseProgram(sourceText, file) {
     }
     return {
         kind: "program",
+        ...(functionDeclarations.length ? { functionDeclarations } : {}),
         aggregates,
         globals: [...globals, ...(context.literalGlobals ?? [])],
         functions,
@@ -763,7 +795,20 @@ function parseBranch(context, branchText, functionName, offset) {
     const remainder = trimmed.slice(first.text.length).replace(/^;/, "").trim();
     return { block, remainder };
 }
-function parseExpression(context, exprText, functionName, offset) {
+function markCompound(result, text) {
+    const trimmed = text.trim().replace(/;$/, "");
+    if (!findTopLevelCompoundAssignment(trimmed) && !/^(\+\+|--)|(?:\+\+|--)$/.test(trimmed))
+        return;
+    const assignment = result?.kind === "expr" ? result.expr : result;
+    if (assignment?.expr?.kind === "binary")
+        Object.defineProperty(assignment.expr, "isCompoundAssignment", { value: true, configurable: true });
+}
+function parseExpression(...args) {
+    const result = parseExpressionCore(...args);
+    markCompound(result, args[1]);
+    return result;
+}
+function parseExpressionCore(context, exprText, functionName, offset) {
     exprText = extractCompoundLiterals(context, exprText, functionName);
     const trimmed = exprText.trim();
     const literal = context.literals?.get(trimmed);
@@ -1187,7 +1232,21 @@ function findTopLevelComma(exprText) {
     }
     return null;
 }
+function parseFloatingConstant(context, text) {
+    const decimal = text.trim();
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[lL]?$/.test(decimal) && /[.eE]/.test(decimal))
+        throw new Error("double literals are unsupported; use f/F suffix for float");
+    if (/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?[fF]$/.test(decimal) && /[.eE]/.test(decimal)) {
+        if (context.floatEnabled === false)
+            throw new Error("Runtime feature 'float' must be selected for C float");
+        return { kind: "floatConst", bits: (0, float32_1.encodeFloat32Literal)(decimal) };
+    }
+    return undefined;
+}
 function parseExpressionByPrecedence(context, exprText, functionName, offset, level) {
+    const floating = parseFloatingConstant(context, exprText);
+    if (floating)
+        return floating;
     if (level >= BINARY_PRECEDENCE.length) {
         return parsePrimaryExpr(context, exprText, functionName, offset);
     }
@@ -1203,7 +1262,14 @@ function parseExpressionByPrecedence(context, exprText, functionName, offset, le
     return parseExpressionByPrecedence(context, exprText, functionName, offset, level + 1);
 }
 function parsePrimaryExpr(context, exprText, functionName, offset) {
+    const floating = parseFloatingConstant(context, exprText);
+    if (floating)
+        return floating;
     const trimmed = exprText.trim();
+    // A known type name wins over the syntactically similar `(callback)(arg)`.
+    const leadingCast = parseCastExpr(context, trimmed, functionName, offset);
+    if (leadingCast)
+        return leadingCast;
     const vaStartMatch = /^va_start\s*\(\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)\s*\)$/.exec(trimmed);
     if (vaStartMatch) {
         return { kind: "vaStart", list: vaStartMatch[1], lastFixed: vaStartMatch[2] };
@@ -1290,6 +1356,9 @@ function parsePrimaryExpr(context, exprText, functionName, offset) {
         };
     }
     const prefixDerefIncDecMatch = /^(\+\+|--)\s*(\*.+)$/.exec(trimmed);
+    const prefixParenthesizedDeref = /^(\+\+|--)\s*(\(\s*\*.+\))$/.exec(trimmed);
+    if (prefixParenthesizedDeref)
+        return { kind: "preDerefIncDec", target: parseExpression(context, prefixParenthesizedDeref[2], functionName, offset + trimmed.indexOf(prefixParenthesizedDeref[2])), op: prefixParenthesizedDeref[1] };
     if (prefixDerefIncDecMatch) {
         return {
             kind: "preDerefIncDec",
@@ -1503,11 +1572,14 @@ function parsePrimaryExpr(context, exprText, functionName, offset) {
         const rhsText = trimmed.slice(1).trimStart();
         return {
             kind: "binary",
+            isUnaryNegation: true,
             left: { kind: "const", value: 0 },
             op: "-",
             right: parseExpression(context, rhsText, functionName, offset + trimmed.indexOf(rhsText)),
         };
     }
+    if (trimmed.startsWith("+") && !trimmed.startsWith("++"))
+        return { kind: "binary", isUnaryPlus: true, left: { kind: "const", value: 0 }, op: "+", right: parseExpression(context, trimmed.slice(1), functionName, offset + 1) };
     if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
         return { kind: "string", value: decodeStringLiteral(trimmed, context, offset, functionName) };
     }
@@ -2267,6 +2339,8 @@ function findTopLevelBinaryOp(exprText, ops) {
         if ((matchedOp === "+" || matchedOp === "-") && isUnaryPlusMinusAt(exprText, opIndex, matchedOp)) {
             continue;
         }
+        if ((matchedOp === "+" || matchedOp === "-") && /(?:^|[^\w.])(?:\d+(?:\.\d*)?|\.\d+)[eE]$/.test(exprText.slice(0, opIndex)) && /\d/.test(exprText[opIndex + 1] ?? ""))
+            continue;
         if (matchedOp === "*" && isUnaryStarAt(exprText, opIndex)) {
             continue;
         }
@@ -2384,7 +2458,9 @@ function parseNamedType(context, text) {
     if (normalizedBuiltin === "void") {
         return { kind: "void", ...(hasQualifiers(qualifiers) ? { qualifiers } : {}) };
     }
-    if (normalizedBuiltin === "int" || normalizedBuiltin === "char") {
+    if (normalizedBuiltin === "int" || normalizedBuiltin === "char" || normalizedBuiltin === "float") {
+        if (normalizedBuiltin === "float" && context.floatEnabled === false)
+            throw new Error("Runtime feature 'float' must be selected for C float");
         return makeScalarType(normalizedBuiltin, qualifiers);
     }
     const aggregateMatch = /^(struct|union)\s+([A-Za-z_]\w*)$/.exec(trimmed);
@@ -2401,6 +2477,11 @@ function parseNamedType(context, text) {
 function normalizeBuiltinTypeName(text) {
     const normalized = text.replace(/\s+/g, " ").trim();
     switch (normalized) {
+        case "float":
+            return "float";
+        case "double":
+        case "long double":
+            throw new Error("double and long double are unsupported; select float with f/F literals");
         case "void":
             return "void";
         case "char":
@@ -2901,7 +2982,21 @@ function parseExpressionStatement(context, statementText, functionName, offset) 
             return assertNever(simple);
     }
 }
-function parseSimpleStatement(context, statementText, functionName, offset) {
+function parseSimpleStatement(...args) {
+    const text = args[1].trim();
+    // Parse the assignment before a postfix array/member target. Otherwise
+    // `out = array[i]++` can be mistaken for `(out = array[i])++`.
+    if (/(?:\+\+|--)$/.test(text) && (findTopLevelAssignment(text) || findTopLevelCompoundAssignment(text))) {
+        const expr = parseExpression(...args);
+        const result = expr.kind === "assign" ? { kind: "assign", name: expr.name, expr: expr.expr } : { kind: "expr", expr };
+        markCompound(result, text);
+        return result;
+    }
+    const result = parseSimpleStatementCore(...args);
+    markCompound(result, args[1]);
+    return result;
+}
+function parseSimpleStatementCore(context, statementText, functionName, offset) {
     const trimmed = statementText.trim();
     const memberArrayAssignment = findTopLevelAssignment(trimmed);
     if (memberArrayAssignment) {

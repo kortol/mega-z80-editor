@@ -260,7 +260,13 @@ function compileFromSource(
 
   const sourceText = fs.readFileSync(resolvedInput, "utf8");
   const preprocessed = preprocessTsCSource(sourceText, resolvedInput, opts);
-  const parsed = parseProgram(preprocessed.sourceText, resolvedInput);
+  const parsed = parseProgram(preprocessed.sourceText, resolvedInput, { floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
+  const usesFloat = (value: unknown): boolean => {
+    if (!value || typeof value !== "object") return false;
+    const node = value as Record<string, any>;
+    return node.kind === "floatConst" || (node.kind === "scalar" && node.name === "float") || node.elementType === "float" || node.pointee === "float" || Object.values(node).some(usesFloat);
+  };
+  if (usesFloat(parsed) && !opts.runtimeFeatures?.includes("float")) throw new Error("Runtime feature 'float' must be selected for C float");
   const bound = analyzeProgram(parsed, preprocessed.sourceText, resolvedInput, { runtimeVariadicNames: preprocessed.runtimeVariadicNames });
   const startupEntry=opts.startupEntry?bound.functions.find(fn=>fn.name===opts.startupEntry):undefined;
   if(opts.startupEntry&&bound.globals.some(global=>global.name===opts.startupEntry))throw new Error("startup entry must be an exported int function(void)");

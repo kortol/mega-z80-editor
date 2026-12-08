@@ -16,7 +16,7 @@ try {
   for(const name of ['core','assembler'])execFileSync('pnpm',['pack','--pack-destination',dependencyDirectory],{
     cwd:path.resolve(root,'..',name),stdio:'pipe',shell:process.platform==='win32',timeout:120000,
   });
-  for (const modules of ["none", "fixed", "bcd", "fixed,bcd"]) {
+  for (const modules of ["none", "fixed", "bcd", "float", "fixed,bcd", "fixed,float", "bcd,float", "fixed,bcd,float"]) {
     const selected = modules === "none" ? [] : modules.split(",");
     // A source checkout with unselected module directories physically absent
     // must still copy successfully. Use a fixture instead of moving live sources.
@@ -36,13 +36,13 @@ try {
     const entries = execFileSync("tar", ["-tzf", tgz], { encoding: "utf8" });
     const manifest = JSON.parse(fs.readFileSync(path.join(output, "numeric", "available.json")));
     assert.deepEqual(manifest.features, selected);
-    for (const name of ["fixed", "bcd"]) {
+    for (const name of ["fixed", "bcd", "float"]) {
       assert.equal(fs.existsSync(path.join(output, "numeric", name)), selected.includes(name));
-      assert.equal(entries.includes(`runtime/numeric/${name}/constructors.scc.asm`), selected.includes(name));
+      assert.equal(entries.includes(`runtime/numeric/${name}/${name === "float" ? "transport" : "constructors"}.scc.asm`), selected.includes(name));
       assert.equal(entries.includes(`runtime/numeric/${name}/include/mz80_${name}.h`), selected.includes(name));
       assert.equal(entries.includes(`runtime/artifacts/libmz80-${name}-v1.lib`), selected.includes(name));
     }
-    for (const feature of ['fixed','bcd'])for (const member of ["common", "conversion", "arithmetic", "comparison", "multiply", "divide", "parse", "format"]) {
+    for (const feature of ['fixed','bcd','float'])for (const member of feature==='float'?["common", "arithmetic", "multiply", "divide", "comparison", "conversion", "decimal", "parse", "format"]:["common", "conversion", "arithmetic", "comparison", "multiply", "divide", "parse", "format"]) {
       assert.equal(entries.includes(`runtime/numeric/${feature}/${member}.c`), selected.includes(feature));
       assert.equal(entries.includes(`runtime/numeric/${feature}/${member}.generated.scc.asm`), selected.includes(feature));
     }
@@ -51,7 +51,7 @@ try {
       "const assert=require('node:assert/strict');",
       "const api=require('./dist');",
       `assert.deepEqual(api.availableNumericFeatures(),${JSON.stringify(selected)});`,
-      ...["fixed", "bcd"].map((feature) => selected.includes(feature)
+      ...["fixed", "bcd", "float"].map((feature) => selected.includes(feature)
         ? `assert.ok(api.getBundledRuntimeArtifacts({platform:'cpm',profile:'lite',features:['${feature}']}).libraryPaths.length);`
         : `assert.throws(()=>api.getBundledRuntimeArtifacts({platform:'cpm',profile:'lite',features:['${feature}']}),/not included/);`),
       "assert.equal(api.getBundledRuntimeArtifacts({platform:'cpm',profile:'lite'}).libraryPaths.length,0);",
@@ -77,13 +77,13 @@ try {
     execFileSync(process.execPath,['-e',"require('./dist/scc/runtimeArtifacts').buildBundledRuntimeArtifacts()"],{
       cwd:fixture,stdio:'pipe',timeout:120000,env:{...process.env,NODE_PATH:path.join(install,'node_modules')},
     });
-    for(const feature of ['fixed','bcd'])assert.equal(fs.existsSync(path.join(fixture,'dist/scc/runtime/artifacts',`libmz80-${feature}-v1.lib`)),selected.includes(feature));
+    for(const feature of ['fixed','bcd','float'])assert.equal(fs.existsSync(path.join(fixture,'dist/scc/runtime/artifacts',`libmz80-${feature}-v1.lib`)),selected.includes(feature));
     console.log(`[numeric-pack] ${modules}: ${fs.statSync(tgz).size} tarball bytes; clean-install execution passed`);
     fs.unlinkSync(tgz);
     console.log(`[numeric-build] passed ${modules}: assets, prepack and capabilities`);
   }
 } finally {
   // The check restores the ordinary development distribution even on failure.
-  run(["run", "build"], "fixed,bcd");
+  run(["run", "build"], "fixed,bcd,float");
   fs.rmSync(temp, { recursive: true, force: true });
 }

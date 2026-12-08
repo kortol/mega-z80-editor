@@ -12,7 +12,7 @@ const root=fs.mkdtempSync(path.join(os.tmpdir(),'mz80-msx-numeric-'));
 const source=fs.readFileSync(path.join(__dirname,'../docs/examples/numeric-probe.c'),'utf8');
 const tclPath=value=>value.replace(/\\/g,'/').replace(/[{}]/g,'\\$&');
 try {
-  for(const features of [[],['fixed'],['bcd'],['fixed','bcd']])for(const profile of ['lite','full'])for(const abi of ['ts-internal','ts-static-frame'])for(const exit of ['halt','return']){
+  for(const features of (process.argv.includes('--float')?[['float']]:[[],['fixed'],['bcd'],['fixed','bcd']]))for(const profile of ['lite','full'])for(const abi of ['ts-internal','ts-static-frame'])for(const exit of ['halt','return']){
     const name=[features.join('+')||'none',profile,abi,exit].join('-');
     const directory=path.join(root,name);fs.mkdirSync(directory);
     const inputFile=path.join(directory,'probe.c'),outputFile=path.join(directory,'probe.bin');
@@ -44,7 +44,7 @@ try {
     if(result.error)throw result.error;
     assert.equal(result.status,0,result.stderr+result.stdout);
     const screen=fs.readFileSync(snapshot,'utf8');
-    const expected=(features.includes('fixed')?'1.25':'')+(features.includes('bcd')?'1.2500':'')+'CORE';
+    const expected=(features.includes('float')?'1.25000000e+00':'')+(features.includes('fixed')?'1.25':'')+(features.includes('bcd')?'1.2500':'')+'CORE';
     assert.ok(screen.replace(/\s/g,'').includes(expected),`${name}: missing numeric output: ${screen}`);
     assert.ok(screen.includes(`RETURN_MARKER=${exit==='return'?90:0}`),`${name}: wrong exit contract: ${screen}`);
     console.log(`[msx-numeric] passed ${name}: DATA copy, output, exit marker`);

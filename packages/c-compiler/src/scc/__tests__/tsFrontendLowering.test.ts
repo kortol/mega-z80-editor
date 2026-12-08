@@ -974,7 +974,8 @@ describe("tsFrontendLowering", () => {
     const asm = emitProgram(spec);
 
     expect((asm.match(/\tcall\tmake/g) ?? []).length).toBeGreaterThanOrEqual(3);
-    expect((asm.match(/\tld\t\(hl\),e/g) ?? []).length).toBeGreaterThanOrEqual(6);
+    // Bulk copies evaluate both addresses once and use LDIR.
+    expect(asm).toContain("\tldir");
   });
 
   test("lowers file-scope aggregate assignment expression results", () => {

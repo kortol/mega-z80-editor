@@ -4,24 +4,29 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.NUMERIC_C_MEMBERS = exports.NUMERIC_PROVIDERS = exports.NUMERIC_FEATURES = void 0;
+exports.numericCMembers = numericCMembers;
+exports.numericAssemblyMembers = numericAssemblyMembers;
 exports.normalizeNumericFeatures = normalizeNumericFeatures;
 exports.availableNumericFeatures = availableNumericFeatures;
 exports.requireNumericFeatures = requireNumericFeatures;
 exports.validateNumericProviders = validateNumericProviders;
 const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
-exports.NUMERIC_FEATURES = ["fixed", "bcd"];
+exports.NUMERIC_FEATURES = ["fixed", "bcd", "float"];
 exports.NUMERIC_PROVIDERS = {
     fixed: ["q8", "q16"].flatMap((type) => ["from_int", "to_int", "add", "sub", "mul", "div", "compare", "parse", "format"].map((operation) => `mz80_${type}_v1_${operation}`)),
     bcd: ["from_int", "to_int", "add", "sub", "mul", "div", "compare", "parse", "format"].map((operation) => `mz80_bcd_v1_${operation}`),
+    float: ["add", "sub", "mul", "div", "neg", "from_int", "to_int", "compare", "truth", "parse", "format"].map(operation => `mz80_f32_v1_${operation}`),
 };
 /** Ordered source manifest: optional files are read only for selected modules. */
 exports.NUMERIC_C_MEMBERS = ["common", "conversion", "arithmetic", "comparison", "multiply", "divide", "parse", "format"];
+function numericCMembers(feature) { return feature === "float" ? ["common", "arithmetic", "multiply", "divide", "comparison", "conversion", "decimal", "parse", "format"] : exports.NUMERIC_C_MEMBERS; }
+function numericAssemblyMembers(feature) { return feature === "float" ? ["transport", "cpu"] : ["constructors", "cpu"]; }
 function normalizeNumericFeatures(value) {
     if (value === undefined)
         return [];
     if (!Array.isArray(value) || value.some((item) => !exports.NUMERIC_FEATURES.includes(item))) {
-        throw new Error("Runtime features must be an array containing only fixed or bcd");
+        throw new Error("Runtime features must be an array containing only fixed, bcd or float");
     }
     return exports.NUMERIC_FEATURES.filter((name) => value.includes(name));
 }

@@ -4,7 +4,7 @@ import { assemble } from "@mz80/assembler";
 import { createArchive, createLogger } from "@mz80/core";
 import { RuntimeSelection, normalizeBundledRuntime } from "./runtime";
 import { FULL_RUNTIME_LIBRARY_MODULES } from "./runtimeLibrary";
-import { availableNumericFeatures, NUMERIC_C_MEMBERS, requireNumericFeatures } from "./runtimeFeatures";
+import { availableNumericFeatures, numericCMembers, numericAssemblyMembers, requireNumericFeatures } from "./runtimeFeatures";
 import { translateSccAsm } from "./translateAsm";
 import { TsSccCompilerAdapter } from "./tsCompilerAdapter";
 
@@ -107,13 +107,13 @@ export function buildBundledRuntimeArtifacts(): void {
   }
   for (const feature of availableNumericFeatures()) {
     const featureRoot = path.join(runtimeRoot, "numeric", feature);
-    const members = ["constructors", "cpu", ...NUMERIC_C_MEMBERS];
+    const members = [...numericAssemblyMembers(feature), ...numericCMembers(feature)];
     const relFiles = members.map((name) => path.join(root, `mz80_${feature}_v1_${name}.rel`));
     const staging = fs.mkdtempSync(path.join(root, "numeric-build-"));
     try {
       members.forEach((name, index) => {
         let source: string;
-        if ((NUMERIC_C_MEMBERS as readonly string[]).includes(name)) {
+        if (numericCMembers(feature).includes(name)) {
           const result = new TsSccCompilerAdapter().compileToRel(createLogger("quiet"), {
             inputFile: path.join(featureRoot, `${name}.c`), tempDir: staging,
             bundledIncludeDirs: [path.join(runtimeRoot, "include"), path.join(featureRoot, "include")],

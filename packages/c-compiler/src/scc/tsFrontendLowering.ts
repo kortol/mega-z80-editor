@@ -3,6 +3,8 @@ import {
   SourceInitializer,
   SourceType,
 } from "./tsFrontendAst";
+import { float32Bytes, encodeFloat32Literal } from "./float32";
+import { constantFloatBits, constantIntValue, evaluateFloatConstant } from "./floatConstants";
 import {
   BoundAggregateValueExpr,
   BoundBlock,
@@ -36,6 +38,7 @@ import {
 import { NumericFeature, NUMERIC_PROVIDERS, requireNumericFeatures } from "./runtimeFeatures";
 
 export function lowerSourceProgram(program: BoundProgram, moduleName: string, sourceText: string, file?: string, abi: TsAbiProfile = "ts-internal", features: NumericFeature[] = []): ProgramSpec {
+  versionFloatFunctions(program);
   if (abi === "ts-static-frame") validateStaticFrameProgram(program, features);
   const definedFunctions = new Set(program.functions.map((fn) => fn.name));
   const externs = new Set<string>();
@@ -66,6 +69,39 @@ export function lowerSourceProgram(program: BoundProgram, moduleName: string, so
     functions,
     includeBss: true,
   };
+}
+
+function versionFloatFunctions(program: BoundProgram): void {
+  const containsFloat = (type: any, seen = new Set<string>()): boolean => {
+    if (!type || typeof type !== "object") return false;
+    if (type.kind === "scalar") return type.name === "float";
+    if (type.kind === "aggregate") {
+      const key = `${type.aggregateKind}:${type.name}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return getAggregateLayoutFields(type).some(field => containsFloat(field.type, seen));
+    }
+    if (type.kind === "array") return type.elementType === "float" || containsFloat(type.elementValueType, seen);
+    return false;
+  };
+  const signature = (fn: any) => containsFloat(fn.returnType) || fn.params?.some((param: any) => containsFloat(param.type ?? param));
+  const renamed = new Map(program.functions.filter(signature).map(fn => [fn.name, `__ts_f32_v1_${fn.name}`]));
+  for (const global of program.globals) {
+    if (global.type.kind === "functionPointer" && signature(global.type) && global.initializer?.kind === "expr") {
+      const expr = global.initializer.expr;
+      if ((expr.kind === "ref" || expr.kind === "addressOf") && !expr.name.startsWith("__ts_f32_v1_")) expr.name = `__ts_f32_v1_${expr.name}`;
+    }
+  }
+  const seen = new Set<object>();
+  const visit = (node: any): void => {
+    if (!node || typeof node !== "object" || seen.has(node)) return;
+    seen.add(node);
+    if ((node.kind === "boundFunction" || node.kind === "function") && signature(node) && !node.name.startsWith("__ts_f32_v1_")) node.name = renamed.get(node.name) ?? `__ts_f32_v1_${node.name}`;
+    if (node.kind === "functionAddress" && signature(node.type)) node.name = renamed.get(node.name) ?? `__ts_f32_v1_${node.name}`;
+    if ((node.kind === "ref" || node.kind === "addressOf") && renamed.has(node.name)) node.name = renamed.get(node.name);
+    for (const value of Object.values(node)) if (Array.isArray(value)) value.forEach(visit); else visit(value);
+  };
+  visit(program);
 }
 
 function validateStaticFrameProgram(program: BoundProgram, features: NumericFeature[]): void {
@@ -125,6 +161,13 @@ function lowerGlobalStorage(global: BoundGlobalSymbol, globalsByName: ReadonlyMa
   const label = global.name;
   switch (global.type.kind) {
     case "scalar":
+      if (global.type.name === "float") return global.initializer
+        ? { data: [{ label, directive: ".db", value: float32Bytes(floatInitializerBits(global.initializer)).join(",") }] }
+        : { bss: [{ label, directive: ".ds", value: "4" }] };
+      if (global.initializer?.kind === "expr") {
+        const constant = evaluateFloatConstant(global.initializer.expr);
+        if (constant) return { data: [{ label, directive: global.type.width === 1 ? ".db" : ".dw", value: `${global.type.width === 1 ? constantIntValue(constant) & 255 : constantIntValue(constant)}` }] };
+      }
       return global.initializer
         ? {
           data: [{
@@ -159,6 +202,9 @@ function lowerGlobalStorage(global: BoundGlobalSymbol, globalsByName: ReadonlyMa
           }],
         };
     case "array":
+      if (!global.type.elementValueType && global.type.elementType === "float" && global.initializer) {
+        return { data: [{ label, directive: ".db", value: floatArrayBytes(global.initializer, getArrayElementCount(global.type)).join(",") }] };
+      }
       return global.initializer
         ? {
           data: global.type.elementValueType?.kind === "aggregate"
@@ -265,7 +311,7 @@ function getArrayElementCount(type: Extract<SourceType | SemanticType, { kind: "
 
 function getArrayStorageBytes(type: Extract<SourceType | SemanticType, { kind: "array" }>): number {
   const elementBytes = !type.elementValueType
-    ? (type.elementType === "char" ? 1 : 2)
+    ? (type.elementType === "char" ? 1 : type.elementType === "float" ? 4 : 2)
     : type.elementValueType.kind === "aggregate"
       ? ("size" in type.elementValueType ? type.elementValueType.size : getAggregateLayoutSize(type.elementValueType))
       : 2;
@@ -524,6 +570,7 @@ function flattenGlobalInitializerValue(
     case "void":
       throw new Error(`Global initializer cannot materialize void field '${label}'.`);
     case "scalar":
+      if (type.name === "float") return [{ label: outputLabel, directive: ".db", value: float32Bytes(floatInitializerBits(initializer)).join(",") }];
       return [{
         label: outputLabel,
         directive: type.name === "char" ? ".db" : ".dw",
@@ -538,6 +585,7 @@ function flattenGlobalInitializerValue(
     case "aggregate":
       return flattenGlobalAggregateInitializer(outputLabel, label, type, initializer, globalsByName, emitFallbackLabel);
     case "array":
+      if (!type.elementValueType && type.elementType === "float") return [{ label: outputLabel, directive: ".db", value: floatArrayBytes(initializer, getArrayElementCount(type)).join(",") }];
       if (type.elementValueType?.kind === "aggregate") {
         return flattenGlobalAggregateArrayInitializer(outputLabel, type, initializer, globalsByName);
       }
@@ -636,6 +684,10 @@ function initializerConstValue(label: string, initializer?: SourceInitializer): 
   if (!initializer) {
     return 0;
   }
+  if (initializer.kind === "expr") {
+    const constant = evaluateFloatConstant(initializer.expr);
+    if (constant) return constantIntValue(constant);
+  }
   if (initializer.kind === "expr" && initializer.expr.kind === "const") {
     return initializer.expr.value;
   }
@@ -656,6 +708,7 @@ function scalarInitializerBytes(width: 1 | 2, value: number): string[] {
 }
 
 type FunctionLoweringState = {
+  floatReturnSlot?: number;
   baseLocalCount: number;
   tempLocals: number[];
   paramSlotBase: number;
@@ -671,6 +724,7 @@ function lowerFunction(
   file?: string,
 ) {
   const functionState: FunctionLoweringState = {
+    ...(fn.returnType.kind === "scalar" && fn.returnType.name === "float" ? { floatReturnSlot: fn.params.length } : {}),
     baseLocalCount: fn.locals.length,
     tempLocals: [],
     paramSlotBase: fn.returnType.kind === "aggregate" ? 1 : 0,
@@ -678,9 +732,10 @@ function lowerFunction(
   };
   const body = lowerBlock(fn.body, externs, definedFunctions, sourceText, state, functionState, file);
   const functionIr: FunctionIR = {
+    ...(functionState.floatReturnSlot !== undefined ? { floatReturn: true } : {}),
     name: fn.name,
     abi: state.abi,
-    params: [...(fn.returnType.kind === "aggregate" ? [2 as const] : []), ...fn.params.map((param) => getParamWidth(param))],
+    params: [...(fn.returnType.kind === "aggregate" ? [2 as const] : []), ...fn.params.map((param) => getParamWidth(param)), ...(functionState.floatReturnSlot !== undefined ? [2 as const] : [])],
     ...(fn.isVariadic ? { isVariadic: true } : {}),
     locals: [...fn.locals.map((local) => local.storageBytes), ...functionState.tempLocals],
     body,
@@ -715,6 +770,10 @@ function lowerStmt(
     case "label": return { kind: "sequence", body: [{ kind: "userLabel", name: stmt.name }, lowerStmt(stmt.statement, externs, definedFunctions, sourceText, state, functionState, file)] };
     case "block": return { kind: "sequence", body: lowerBlock(stmt.block, externs, definedFunctions, sourceText, state, functionState, file) };
     case "return":
+      if (functionState.floatReturnSlot !== undefined) return { kind: "sequence", body: [
+        { kind: "materializeAggregateProducer", destination: { kind: "pointer", pointer: { kind: "ref", scope: "arg", slot: functionState.floatReturnSlot, width: 2 }, size: 4 }, source: { kind: "aggregateAddress", pointer: lowerExpr(stmt.expr as BoundExpr, externs, definedFunctions, sourceText, state, functionState, file), size: 4 } },
+        { kind: "returnVoid" },
+      ] };
       if (functionState.returnType.kind === "aggregate") {
         if (!isAggregateCallArg(stmt.expr)) {
           throw new Error("Internal lowering error: aggregate-returning function expected aggregate return expr.");
@@ -1647,21 +1706,21 @@ function tryLowerDecLocalByte(stmt: Extract<BoundStmt, { kind: "assign" }> | Bou
   };
 }
 
-function getScalarLocalWidth(local: BoundLocalSymbol): 1 | 2 {
+function getScalarLocalWidth(local: BoundLocalSymbol): ValueWidth {
   if (local.type.kind !== "scalar") {
     throw new Error(`Internal lowering error: expected scalar local, got ${JSON.stringify(local.type)}`);
   }
   return local.type.width;
 }
 
-function getLocalValueWidth(local: BoundLocalSymbol): 1 | 2 {
+function getLocalValueWidth(local: BoundLocalSymbol): ValueWidth {
   if (local.type.kind === "void" || local.type.kind === "array" || local.type.kind === "aggregate") {
     throw new Error(`Internal lowering error: expected scalar/pointer local, got ${JSON.stringify(local.type)}`);
   }
   return local.type.width;
 }
 
-function getParamWidth(param: BoundFunction["params"][number]): 1 | 2 {
+function getParamWidth(param: BoundFunction["params"][number]): ValueWidth {
   if (param.type.kind === "array") {
     return 2;
   }
@@ -1694,7 +1753,103 @@ function lowerParamArrayAssign(
   };
 }
 
-function lowerExpr(
+/** Float expressions yield the address of four bytes; integer expressions yield HL. */
+function lowerExpr(...args: Parameters<typeof lowerScalarExpr>): ExprIR {
+  const [expr, externs, definedFunctions, sourceText, state, functionState, file] = args;
+  const child = (value: BoundExpr) => lowerExpr(value, externs, definedFunctions, sourceText, state, functionState, file);
+  const materialize = (source: AggregateProducerIR): ExprIR => {
+    const slot = allocateTempLocal(functionState, 4);
+    return { kind: "initializedAddress", initializers: [{ kind: "materializeAggregateProducer", destination: { kind: "localSlot", slot, size: 4 }, source }], address: { kind: "localAddress", slot } };
+  };
+  const snapshot = (value: BoundExpr) => materialize({ kind: "aggregateAddress", pointer: child(value), size: 4 });
+  const call = (operation: string, values: ExprIR[]): ExprIR => {
+    const target = `mz80_f32_v1_${operation}`; externs.add(target);
+    return { kind: "call", target, args: values.map(value => ({ kind: "expr", expr: value })) };
+  };
+  const outputCall = (operation: string, values: ExprIR[]): ExprIR => {
+    const slot = allocateTempLocal(functionState, 4), address: ExprIR = { kind: "localAddress", slot };
+    return { kind: "initializedAddress", initializers: [{ kind: "evalExpr", expr: call(operation, [address, ...values]) }], address };
+  };
+  if (expr.kind === "floatCompare") return call("compare", [snapshot(expr.left), snapshot(expr.right), { kind: "const", value: ["==", "!=", "<", "<=", ">", ">="].indexOf(expr.op) }]);
+  if (expr.kind === "floatTruth") return call("truth", [snapshot(expr.expr)]);
+  if (expr.kind === "floatConvert" && expr.type.name !== "float") return call("to_int", [snapshot(expr.expr)]);
+  if (!(expr.type.kind === "scalar" && expr.type.name === "float")) return lowerScalarExpr(...args);
+  switch (expr.kind) {
+    case "floatUpdate": {
+      const pointerSlot = allocateTempLocal(functionState, 2);
+      const pointer: ExprIR = { kind: "ref", scope: "local", slot: pointerSlot, width: 2 };
+      const old = materialize({ kind: "aggregateAddress", pointer, size: 4 });
+      if (old.kind !== "initializedAddress") throw new Error("Invalid float update snapshot");
+      const value = outputCall(({ "+": "add", "-": "sub", "*": "mul", "/": "div" })[expr.op], [old.address, snapshot(expr.right)]);
+      if (value.kind !== "initializedAddress") throw new Error("Invalid float update result");
+      return { kind: "initializedAddress", initializers: [
+        { kind: "assignLocalExpr", slot: pointerSlot, width: 2, expr: child(expr.pointer) },
+        ...old.initializers, ...value.initializers,
+        { kind: "materializeAggregateProducer", destination: { kind: "pointer", pointer, size: 4 }, source: { kind: "aggregateAddress", pointer: value.address, size: 4 } },
+      ], address: expr.mode === "postfix" ? old.address : value.address };
+    }
+    case "floatBinary": return outputCall(({ "+": "add", "-": "sub", "*": "mul", "/": "div" })[expr.op], [snapshot(expr.left), snapshot(expr.right)]);
+    case "floatNeg": return outputCall("neg", [snapshot(expr.expr)]);
+    case "floatConvert": return outputCall("from_int", [child(expr.expr)]);
+    case "floatConst": {
+      const label = `.__f32_literal_${state.nextStringId++}`;
+      state.data.push({ label, directive: ".db", value: float32Bytes(expr.bits).join(",") });
+      return { kind: "dataAddress", label };
+    }
+    case "ref": return expr.symbol.kind === "local" ? { kind: "localAddress", slot: expr.symbol.slot } : { kind: "argAddress", slot: getParamIrSlot(expr.symbol.slot, functionState) };
+    case "globalRef":
+      if (expr.symbol.isExtern) externs.add(expr.symbol.name);
+      return { kind: "globalAddress", name: expr.symbol.name };
+    case "deref": return child(expr.pointer);
+    case "localArrayElement":
+    case "paramArrayElement":
+    case "globalArrayElement": return { kind: "pointerAdd", pointer: expr.symbol.kind === "global" ? { kind: "globalAddress", name: expr.symbol.name } : expr.symbol.kind === "local" ? { kind: "localAddress", slot: expr.symbol.slot } : { kind: "ref", scope: "arg", slot: getParamIrSlot(expr.symbol.slot, functionState), width: 2 }, index: child(expr.index), scale: 4 };
+    case "aggregateFieldAccess": {
+      const ordinary = lowerScalarExpr(...args);
+      if (ordinary.kind !== "derefWord") throw new Error("Invalid float field lowering");
+      return ordinary.pointer;
+    }
+    case "aggregateProducerFieldRead": return { kind: "aggregateConsumer", consumer: lowerAggregateFieldAddressConsumer(expr.source, expr.offset, externs, definedFunctions, sourceText, state, functionState, file) };
+    case "call":
+    case "indirectCall": {
+      const call = lowerScalarExpr(...args);
+      if (call.kind !== "call" && call.kind !== "indirectCall") throw new Error("Invalid float call lowering");
+      return materialize({ ...call, size: 4, floatReturn: true });
+    }
+    case "assign":
+    case "assignGlobal":
+    case "derefAssign": {
+      const value = materialize({ kind: "aggregateAddress", pointer: child(expr.expr), size: 4 });
+      if (value.kind !== "initializedAddress") throw new Error("Invalid float assignment lowering");
+      const pointer: ExprIR = expr.kind === "assign" ? { kind: "localAddress", slot: expr.local.slot } : expr.kind === "assignGlobal" ? { kind: "globalAddress", name: expr.global.name } : child(expr.pointer);
+      return { ...value, initializers: [...value.initializers, { kind: "materializeAggregateProducer", destination: { kind: "pointer", pointer, size: 4 }, source: { kind: "aggregateAddress", pointer: value.address, size: 4 } }] };
+    }
+    case "cast": return child(expr.expr);
+    case "comma":
+    case "conditional": return lowerScalarExpr(...args);
+    default: throw new Error(`float ${expr.kind} requires F1 Slice 2 arithmetic/conversion`);
+  }
+}
+
+function floatInitializerBits(initializer?: SourceInitializer): number {
+  if (!initializer) return 0;
+  if (initializer.kind === "list") return floatInitializerBits(initializer.items[0]);
+  const constant = evaluateFloatConstant(initializer.expr);
+  if (constant) return constantFloatBits(constant);
+  if (initializer.expr.kind === "floatConst") return initializer.expr.bits;
+  if (initializer.expr.kind === "cast" && initializer.expr.type.kind === "scalar" && initializer.expr.type.name === "float") return floatInitializerBits({ kind: "expr", expr: initializer.expr.expr });
+  if (initializer.expr.kind === "const") return encodeFloat32Literal(`${initializer.expr.value}.0f`);
+  throw new Error("float static initializer requires a constant arithmetic expression");
+}
+
+function floatArrayBytes(initializer: SourceInitializer | undefined, count: number): number[] {
+  const values: SourceInitializer[] = [];
+  const visit = (item: SourceInitializer) => { if (item.kind === "list") item.items.forEach(visit); else values.push(item); };
+  if (initializer) visit(initializer);
+  return Array.from({ length: count }, (_, index) => float32Bytes(floatInitializerBits(values[index]))).flat();
+}
+
+function lowerScalarExpr(
   expr: BoundExpr,
   externs: Set<string>,
   definedFunctions: Set<string>,
@@ -1704,6 +1859,14 @@ function lowerExpr(
   file?: string,
 ): ExprIR {
   switch (expr.kind) {
+    case "floatUpdate":
+    case "floatBinary":
+    case "floatCompare":
+    case "floatConvert":
+    case "floatTruth":
+    case "floatNeg": throw new Error("float operation must use float lowering");
+    case "floatConst": throw new Error("float constant must use float storage lowering");
+    case "paramAddress": return { kind: "argAddress", slot: getParamIrSlot(expr.symbol.slot, functionState) };
     case "compoundAddress": return {
       kind: "initializedAddress",
       initializers: expr.initializers.map((stmt) => lowerStmt(stmt, externs, definedFunctions, sourceText, state, functionState, file)),
@@ -1945,6 +2108,7 @@ function lowerExpr(
           }
           : {
             kind: "expr",
+            ...(arg.type.kind === "scalar" && arg.type.name === "float" ? { width: 4 as const } : {}),
             expr: lowerExpr(arg, externs, definedFunctions, sourceText, state, functionState, file),
           }),
       };
@@ -1964,6 +2128,7 @@ function lowerExpr(
           }
           : {
             kind: "expr",
+            ...(arg.type.kind === "scalar" && arg.type.name === "float" ? { width: 4 as const } : {}),
             expr: lowerExpr(arg, externs, definedFunctions, sourceText, state, functionState, file),
           }),
       };
@@ -1972,7 +2137,7 @@ function lowerExpr(
         kind: "incDecLocal",
         slot: expr.local.slot,
         width: getLocalValueWidth(expr.local),
-        step: expr.local.type.kind === "pointer" && expr.local.type.pointee === "int" ? 2 : 1,
+        step: expr.local.type.kind === "pointer" ? getPointerPointeeBytes(expr.local.type.pointee) : 1,
         op: expr.op,
         mode: "prefix",
       };
@@ -1981,7 +2146,7 @@ function lowerExpr(
         kind: "incDecLocal",
         slot: expr.local.slot,
         width: getLocalValueWidth(expr.local),
-        step: expr.local.type.kind === "pointer" && expr.local.type.pointee === "int" ? 2 : 1,
+        step: expr.local.type.kind === "pointer" ? getPointerPointeeBytes(expr.local.type.pointee) : 1,
         op: expr.op,
         mode: "postfix",
       };
@@ -2101,7 +2266,7 @@ function lowerExpr(
 
 function getArrayPointerElementBytes(type: Extract<import("./tsFrontendAst").PointerPointee, { kind: "arrayPointer" }>): number {
   if (!type.elementValueType) {
-    return type.elementType === "char" ? 1 : 2;
+    return type.elementType === "char" ? 1 : type.elementType === "float" ? 4 : 2;
   }
   if (type.elementValueType.kind === "aggregate") {
     return getAggregateLayoutSize(type.elementValueType);
@@ -2120,6 +2285,7 @@ function getPointerPointeeBytes(type: import("./tsFrontendAst").PointerPointee):
   if (type === "int") {
     return 2;
   }
+  if (type === "float") return 4;
   if (type.kind === "arrayPointer") {
     return type.length * getArrayPointerElementBytes(type);
   }
@@ -2195,6 +2361,7 @@ function lowerAggregateProducerExpr(
           }
           : {
             kind: "expr",
+            ...(arg.type.kind === "scalar" && arg.type.name === "float" ? { width: 4 as const } : {}),
             expr: lowerExpr(arg, externs, definedFunctions, sourceText, state, functionState, file),
           }),
         size: expr.type.size,
@@ -2215,6 +2382,7 @@ function lowerAggregateProducerExpr(
           }
           : {
             kind: "expr",
+            ...(arg.type.kind === "scalar" && arg.type.name === "float" ? { width: 4 as const } : {}),
             expr: lowerExpr(arg, externs, definedFunctions, sourceText, state, functionState, file),
           }),
         size: expr.type.size,

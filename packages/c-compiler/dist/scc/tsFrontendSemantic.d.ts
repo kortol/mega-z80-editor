@@ -233,6 +233,45 @@ export type BoundForInit = BoundSimpleStmt | {
     kind: "staticDecl";
 };
 export type BoundExpr = {
+    kind: "floatUpdate";
+    pointer: BoundExpr;
+    right: BoundExpr;
+    op: "+" | "-" | "*" | "/";
+    mode: "prefix" | "postfix";
+    type: SemanticScalarType;
+} | {
+    kind: "floatBinary";
+    left: BoundExpr;
+    right: BoundExpr;
+    op: "+" | "-" | "*" | "/";
+    type: SemanticScalarType;
+} | {
+    kind: "floatCompare";
+    left: BoundExpr;
+    right: BoundExpr;
+    op: CompareOp;
+    type: SemanticScalarType;
+} | {
+    kind: "floatConvert";
+    expr: BoundExpr;
+    type: SemanticScalarType;
+} | {
+    kind: "floatTruth";
+    expr: BoundExpr;
+    type: SemanticScalarType;
+} | {
+    kind: "floatNeg";
+    expr: BoundExpr;
+    type: SemanticScalarType;
+} | {
+    kind: "paramAddress";
+    symbol: BoundParamSymbol;
+    type: SemanticPointerType;
+} | {
+    kind: "floatConst";
+    bits: number;
+    type: SemanticScalarType;
+} | {
     kind: "compoundAddress";
     initializers: BoundStmt[];
     address: BoundExpr;

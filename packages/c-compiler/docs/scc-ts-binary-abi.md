@@ -1,6 +1,6 @@
 # TsSccCompiler Binary ABI and Stack Frame
 
-更新日: 2026-10-20
+更新日: 2026-11-25
 
 ## Status and Scope
 
@@ -18,6 +18,7 @@
 | --- | --- | --- |
 | `char` | 1 byte | byte |
 | `int` | 2 bytes | little-endian word |
+| optional `float` (F1 Slice 1) | 4 bytes | IEEE binary32 little-endian; requires runtime feature float |
 | scalar/aggregate/function pointer | 2 bytes | little-endian address |
 | struct/union | semantic size bytes | byte-packed current layout |
 
@@ -66,6 +67,31 @@ For aggregate-returning functions, user parameter slot `n` is lowered as ABI slo
 
 ## Compatibility Profiles
 
+### Optional float transport and arithmetic (F1 Slice 1/2)
+
+floatのparameterは4-byte値渡しで、評価時にsnapshotする。calleeによる変更はcallerに伝播しない。
+非variadicでは引数を左からpushし、float内はhigh word→low wordの順とする。
+float returnはcallerの4-byte temporaryへのcopyで、user引数の後にdestination pointerをpushする。
+callee入口のSP+2がこのpointerになり、cleanupはcallerが行う。HLにfloat値は返さない。
+
+floatを値で含むsignature（aggregate内を含む）は `__ts_f32_v1_<name>`、static-frame側は
+`__ts_static_frame_f32_v1_<name>` を使う。通常のinteger/pointer-only signatureは従来どおり。
+float local/parameter/temporaryの静的frameは実際のbyte数を予約する。
+既存のstatic-frame再入・callback・automatic aggregate等の制限は維持する。
+
+固定float引数とinteger varargsは通常ABIで対応する。variadic callはuser引数を逆順pushし、
+float returnのdestination pointerだけ最後にpushする。`va_start` は4-byte fixed引数を数える。
+floatをoptional引数に渡す呼出しと `va_arg(float)` はdouble未対応のため拒否する。
+
+Slice 1は宣言・初期化・搬送、Slice 2は四則演算・比較・真偽・整数変換を提供する。
+式のfloat値は4-byte temporaryにsnapshotし、演算helperへpointer/intだけで渡す。
+helperは通常のstack ABIで呼び、static-frame callerからも同じ入口を使う。
+AF/BC/DE/HLは一時用途、IX/IYは保持、SPは各returnでbalanced。
+生成Z80の検査でhelper最大追加stackは142 bytes（callee入口以降。callerの引数・return address・temporaryを除く）。
+共有DATA/BSSとheapは使わない。compound lvalueのaddressは一度だけ評価し、postfixは更新前のsnapshotを返す。
+literalのdecimal→binary32は整数計算でnearest-evenに直接丸め、signed zero/subnormalを保持する。
+詳細と後続タスクは [F1 design](scc-float-design.md) を参照する。
+
 opt-in `ts-static-frame` v1 は scalar/object-pointer direct-call MVP を提供する。
 local / argument は BSS frame、return は HL、runtime bridge は既存 stack ABI。
 公開関数名を version 付き symbol にし、compile program / project build の preflight が通常 ABI 参照との
@@ -109,5 +135,6 @@ Small-C proof obligations are: 8/16-bit return register, argument push order and
 ## Non-Goals
 
 - This is not an ABI stability promise for external object modules yet.
-- External varargs、floating point、non-current scalar widths、VLA、および external object ABI interoperability は current contract の外である。
+- External varargs、double、`%f`、VLA、および external object ABI interoperability は current contract の外である。
+  floatの専用parse/format APIは通常のpointer/int引数で呼び出す（[F1 design](scc-float-design.md)）。
 - Fixed-size recursive array descriptors are supported internally: `T [D0][D1]...[Dn]` decays to `T (*)[D1]...[Dn]`, and pointer add/difference stride is the product of all trailing bounds and the final element size. This frame model applies to every fixed dimension count.

@@ -103,13 +103,13 @@ function buildBundledRuntimeArtifacts() {
     }
     for (const feature of (0, runtimeFeatures_1.availableNumericFeatures)()) {
         const featureRoot = node_path_1.default.join(runtimeRoot, "numeric", feature);
-        const members = ["constructors", "cpu", ...runtimeFeatures_1.NUMERIC_C_MEMBERS];
+        const members = [...(0, runtimeFeatures_1.numericAssemblyMembers)(feature), ...(0, runtimeFeatures_1.numericCMembers)(feature)];
         const relFiles = members.map((name) => node_path_1.default.join(root, `mz80_${feature}_v1_${name}.rel`));
         const staging = node_fs_1.default.mkdtempSync(node_path_1.default.join(root, "numeric-build-"));
         try {
             members.forEach((name, index) => {
                 let source;
-                if (runtimeFeatures_1.NUMERIC_C_MEMBERS.includes(name)) {
+                if ((0, runtimeFeatures_1.numericCMembers)(feature).includes(name)) {
                     const result = new tsCompilerAdapter_1.TsSccCompilerAdapter().compileToRel((0, core_1.createLogger)("quiet"), {
                         inputFile: node_path_1.default.join(featureRoot, `${name}.c`), tempDir: staging,
                         bundledIncludeDirs: [node_path_1.default.join(runtimeRoot, "include"), node_path_1.default.join(featureRoot, "include")],

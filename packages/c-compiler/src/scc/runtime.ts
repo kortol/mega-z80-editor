@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readFullRuntimeSource } from "./runtimeLibrary";
-import { NumericFeature, NUMERIC_C_MEMBERS, normalizeNumericFeatures, requireNumericFeatures } from "./runtimeFeatures";
+import { NumericFeature, numericCMembers, numericAssemblyMembers, normalizeNumericFeatures, requireNumericFeatures } from "./runtimeFeatures";
 
 export const SCC_RUNTIME_NAMES = ["cpmcrt", "cpmlibc"] as const;
 export type SccRuntimeName = (typeof SCC_RUNTIME_NAMES)[number];
@@ -97,9 +97,8 @@ export function getBundledSccRuntime(selection: RuntimeSelection): string {
   if (typeof selection !== "string") {
     for (const feature of requireNumericFeatures(selection.features)) {
       const root = getBundledRuntimeIncludeDirs(selection).find((entry) => entry.endsWith(path.join(feature, "include")))!;
-      source += "\n" + fs.readFileSync(path.join(root, "..", "constructors.scc.asm"), "utf8");
-      source += "\n" + fs.readFileSync(path.join(root, "..", "cpu.scc.asm"), "utf8");
-      for (const name of NUMERIC_C_MEMBERS) source += "\n" + fs.readFileSync(path.join(root, "..", `${name}.generated.scc.asm`), "utf8");
+      for (const name of numericAssemblyMembers(feature)) source += "\n" + fs.readFileSync(path.join(root, "..", `${name}.scc.asm`), "utf8");
+      for (const name of numericCMembers(feature)) source += "\n" + fs.readFileSync(path.join(root, "..", `${name}.generated.scc.asm`), "utf8");
     }
   }
   if (typeof selection === "string" || selection.platform !== "msx-bios") return source;

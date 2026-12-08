@@ -42,7 +42,7 @@ bundled include directory と `MZ80_PLATFORM_*` / `MZ80_RUNTIME_*` define の `d
 
 ## Optional numeric modules (N1)
 
-TS compiler では fixed と bcd を個別に opt-in できる。lite/full の既定はどちらも無効。
+TS compiler では fixed / bcd / float を個別に opt-in できる。lite/full の既定はすべて無効。
 external Z80SCC と legacy runtime alias での利用には対応しない。
 
 ```text
@@ -52,15 +52,26 @@ mz80 cc numeric.c numeric.com --compiler ts --runtime-platform cpm --runtime-pro
 project は cc.runtime.features: [fixed, bcd]、compileSccProgram は runtime.features、
 compileCFile / compileCSource は features を指定する。後者は REL だけを生成するため、
 link 時には getBundledRuntimeArtifacts の対応 archive を渡す。
-選択した header path と MZ80_FEATURE_FIXED / MZ80_FEATURE_BCD が自動注入される。
+選択した header path と MZ80_FEATURE_FIXED / MZ80_FEATURE_BCD / MZ80_FEATURE_FLOAT が自動注入される。
 未同梱・未知の module と未選択 provider の呼出しは診断する。
 
 | Feature / header | 型と格納 | 現在の API | 独立 archive |
 | --- | --- | --- | --- |
 | fixed / `<mz80_fixed.h>` | mz80_q8_8: 2 bytes、mz80_q16_16: 4 bytes、little endian | mz80_q8_* / mz80_q16_*: from_int、to_int、add/sub/mul/div、compare、parse、format | libmz80-fixed-v1.lib |
 | bcd / `<mz80_bcd.h>` | mz80_bcd: 符号 + packed BCD 8 bytes、小数4桁 | mz80_bcd_*: from_int、to_int、add/sub/mul/div、compare、parse、format | libmz80-bcd-v1.lib |
+| float / `<mz80_float.h>` | C float: 4-byte binary32、little endian | 格納/call/return、四則演算、比較/真偽、整数変換、compound/incdec、専用parse/format | libmz80-float-v1.lib |
 
-各関数は int status を返し、出力先の pointer と入力を受け取る。
+fixed/BCDの各関数は int status を返し、出力先の pointer と入力を受け取る。
+float はCの型であり、C operatorを使う。compiler-private helperを使ってlowerし、公開のnamed演算APIは持たない。
+`mz80_f32_v1_parse(float *, const char *)` と `mz80_f32_v1_format(char *, int, const float *)` を公開する。
+parseは最大4096文字の十進数（指数可）と `inf` / `-inf` / `nan`、formatは9有効数字の科学表記を扱う。
+NUL込み16 bytesのbufferで全format結果を格納でき、エラー時の出力は不変。
+演算と定数計算はnearest-evenで、subnormal、NaN/∞、signed zeroを扱う。
+float→intはtoward-zero、NaN/∞/int16範囲外は定義済み拡張として-32768になる。
+int/charの変換は既存の固定16/8-bit modelを使い、完全なunsigned/long semanticsは追加しない。
+`float f(float value)` は4-byte値渡しとcaller-ownedの戻り値領域を使う。
+`1.25f` のようなf/F付き定数が必要で、floatを `...` へ渡す呼出しはdouble未対応のため診断する。
+詳細は [F1 design](scc-float-design.md)。
 Q8.8 constructor の整数範囲は -128～127。Q16.16 と BCD は16-bit signed int 全域に対応する。
 成功は MZ80_NUM_OK、Q8.8 範囲外は MZ80_NUM_OVERFLOW、NULL 出力は MZ80_NUM_INVALID。
 エラー時は出力を変更しない。共通 status 定数は `<mz80_numeric.h>` にある。
@@ -98,11 +109,11 @@ API ごとの内訳と再現コマンドは [numeric design](scc-numeric-design.
 test:msx-numeric は openMSX/C-BIOS_MSX1 で4選択 × lite/full × 両 ABI × halt/return を検証する。
 ROM の page 2 選択、初期 DATA の RAM copy、writable BSS は probe が供給する（汎用 CRT の自動初期化ではない）。
 return は caller へ戻り、halt はその場で停止する。expanded-slot cartridge はこの startup の検証範囲外。
-test:numeric-builds は4配布構成の clean-install 先で constructor・演算・format を実行し、
+test:numeric-builds は8配布構成の clean-install 先で fixed/BCDのconstructor・演算・formatとfloat演算・parse/formatを実行し、
 未同梱 feature の拒否と物理的に縮小した source からの再buildを検証する。
 
 配布自体を縮小する場合は build/pack 時の環境変数 MZ80_NUMERIC_MODULES を
-none、fixed、bcd、fixed,bcd のいずれかにする。既定は両 module の asset を同梱するが、利用時は無効。
+none または fixed,bcd,float の部分集合にする。既定は3 moduleのassetを同梱するが、利用時は無効。
 copy は未選択 module の source/header を除外し、archive も生成しない。
 prepack も同じ環境変数を引き継ぐ。復元手順と検証範囲は [numeric design](scc-numeric-design.md) を参照する。
 
@@ -175,7 +186,7 @@ runtime evidence を同時に追加する。
 platform CRT と `libmz80c-full.lib` を使用する。MSX CRT は exit mode ごとに分かれる。full archive は
 `mz80c-stdlib`、`mz80c-string`、`mz80c-ctype`、`mz80c-stdio`、`mz80c-heap` の5 REL member で構成し、linker は必要な
 export を持つ member だけを抽出する。
-fixed / bcd を選択すると、profile に関わらず対応する独立 numeric archive を追加する。
+fixed / bcd / float を選択すると、profile に関わらず対応する独立 numeric archive を追加する。
 
 | Selection | CRT artifact | library artifact |
 | --- | --- | --- |

@@ -52,8 +52,8 @@ function validateConfig(cfg) {
             return;
         }
         const spec = runtime;
-        if (spec.features !== undefined && (!Array.isArray(spec.features) || spec.features.some((name) => name !== "fixed" && name !== "bcd")))
-            errors.push(`${where}.features must contain only fixed | bcd`);
+        if (spec.features !== undefined && (!Array.isArray(spec.features) || spec.features.some((name) => name !== "fixed" && name !== "bcd" && name !== "float")))
+            errors.push(`${where}.features must contain only fixed | bcd | float`);
         if (!c_compiler_1.BUNDLED_RUNTIME_PLATFORMS.includes(spec.platform))
             errors.push(`${where}.platform must be cpm | msx-bios | raw`);
         if (!c_compiler_1.BUNDLED_RUNTIME_PROFILES.includes(spec.profile))
@@ -234,7 +234,7 @@ program
     .option("--runtime <name>", `Bundled runtime to link (${c_compiler_1.SCC_RUNTIME_NAMES.join(", ")})`)
     .option("--runtime-platform <platform>", "Runtime platform: cpm | msx-bios | raw")
     .option("--runtime-profile <profile>", "Runtime profile: lite | full")
-    .option("--runtime-feature <name>", "Optional numeric module: fixed | bcd (repeatable)", collect, [])
+    .option("--runtime-feature <name>", "Optional numeric module: fixed | bcd | float (repeatable)", collect, [])
     .option("--runtime-exit <mode>", "MSX exit mode: halt | return")
     .option("--library <path>", "Add a .lib/.a archive to the link", collect, [])
     .option("-I, --include <dir>", "Add include directory for dcpp", collect, [])

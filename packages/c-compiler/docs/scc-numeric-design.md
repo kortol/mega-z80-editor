@@ -80,8 +80,9 @@ MZ80_FEATURE_FIXED / MZ80_FEATURE_BCD を有効時のみ注入し、user の再�
 ### 配布時の除外
 
 通常の開発/配布 build は両 module の prebuilt asset を生成してよいが、利用時の既定は無効とする。
-環境変数 MZ80_NUMERIC_MODULES=none/fixed/bcd/fixed,bcd で縮小配布を選択する。
-未指定は fixed,bcd。build と pack/prepack に同じ環境変数を保持する。
+環境変数 MZ80_NUMERIC_MODULES=none または fixed,bcd,float の部分集合で縮小配布を選択する。
+F1追加後の現在の未指定は fixed,bcd,float。N1完了時はfixed,bcdの4構成で検証しており、
+現行の配布検証はfloatを含む8構成へ拡張した。build と pack/prepack に同じ環境変数を保持する。
 package manifest が未同梱 file を必須 import してはならない。
 
 ```powershell
@@ -95,7 +96,7 @@ pnpm -C packages/c-compiler run build
 
 copy は core と選択済み directory だけを読み、build は生成された
 numeric/available.json にある module だけを archive 化する。
-pnpm -C packages/c-compiler run test:numeric-builds は4構成を pack し、source/header/archive の
+pnpm -C packages/c-compiler run test:numeric-builds は現在8構成を pack し、source/header/archive の
 有無と capability 診断を検証してから通常配布へ戻す。dist を変更するため build/test と直列実行する。
 
 - 選択前に available module manifest を読み、未提供 module を要求したら明示診断。

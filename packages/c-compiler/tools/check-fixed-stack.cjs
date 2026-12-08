@@ -3,13 +3,14 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const feature=process.argv[2] || 'fixed';
-if(!['fixed','bcd'].includes(feature))throw new Error('Expected fixed or bcd');
+if(!['fixed','bcd','float'].includes(feature))throw new Error('Expected fixed, bcd or float');
 const root=path.resolve(__dirname,'../dist/scc/runtime/numeric',feature);
-const files=['constructors.scc.asm','cpu.scc.asm',...fs.readdirSync(root).filter(name=>name.endsWith('.generated.scc.asm')).sort()];
+const files=[feature==='float'?'transport.scc.asm':'constructors.scc.asm','cpu.scc.asm',...fs.readdirSync(root).filter(name=>name.endsWith('.generated.scc.asm')).sort()];
 const labels=new Map(), publicSymbols=new Set(), instructions=[];
 for(const file of files)for(const line of fs.readFileSync(path.join(root,file),'utf8').split(/\r?\n/)){
   const text=line.split(';')[0].trim();
   if(!text)continue;
+  if(feature==='float' && /\b(?:ix|iy)\b/i.test(text))throw new Error(`Float helper must preserve IX/IY: ${text}`);
   if(/\.(ds|db|dw|ascii|asciz)\b/.test(text))throw new Error(`Unexpected runtime storage: ${text}`);
   if(text.startsWith('.globl')){publicSymbols.add(text.split(/\s+/)[1]);continue;}
   if(text.startsWith('.')){
@@ -59,5 +60,5 @@ function bound(name){
   }
   active.delete(name);cache.set(name,peak);return peak;
 }
-for(const name of [...publicSymbols].filter(name=>(feature==='fixed'?/^mz80_q(?:8|16)_v1_/:/^mz80_bcd_v1_/).test(name) && labels.has(name)).sort())console.log(`${name}: ${bound(name)} bytes`);
+for(const name of [...publicSymbols].filter(name=>(feature==='fixed'?/^mz80_q(?:8|16)_v1_/:feature==='float'?/^mz80_f32_v1_/:/^mz80_bcd_v1_/).test(name) && labels.has(name)).sort())console.log(`${name}: ${bound(name)} bytes`);
 console.log(`[${feature}-stack] no mutable storage; call graph is acyclic; all returns balance SP`);

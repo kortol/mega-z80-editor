@@ -1,4 +1,4 @@
-/* Select none / fixed / bcd / both. Exercises all numeric API families.
+/* Select optional fixed / bcd / float independently. Exercises numeric modules.
  * Expected output: optional 1.25 / 1.2500 lines, then CORE. */
 #include <stdio.h>
 #ifdef MZ80_FEATURE_FIXED
@@ -11,10 +11,25 @@ mz80_q16_16 fixed_two;
 mz80_bcd bcd_value;
 mz80_bcd bcd_two;
 #endif
+#ifdef MZ80_FEATURE_FLOAT
+#include <mz80_float.h>
+float float_original = 1.25f;
+float float_result;
+float float_copy(float value) { return value; }
+#endif
 char text[24];
 int order;
 int integer;
 int main(void) {
+#ifdef MZ80_FEATURE_FLOAT
+    float_result = float_copy(float_original) * 2.0f;
+    float_result = float_result / 2.0f;
+    if (float_result != float_original) return 1;
+    if (mz80_f32_v1_format(text, 24, &float_result)) return 1;
+    puts(text);
+    if (mz80_f32_v1_parse(&float_result, text)) return 1;
+    if (float_result != float_original) return 1;
+#endif
 #ifdef MZ80_FEATURE_FIXED
     if (mz80_q16_from_int(&fixed_two, 2)) return 1;
     if (mz80_q16_parse(&fixed_value, "1.25")) return 1;

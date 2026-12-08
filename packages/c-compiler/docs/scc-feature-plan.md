@@ -1,6 +1,6 @@
 # SCC Feature Plan
 
-更新日: 2026-11-24
+更新日: 2026-12-08
 
 ## 基準状態
 
@@ -38,6 +38,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | --- | --- |
 | `完了` | 現行の fixed 8/16-bit scope で実装・文書化・実行検証済み |
 | `候補` | 実装価値はあるが、採否または contract の決定が必要 |
+| `設計済み` | 採用と contract/task 分解を完了。delivery slice の実装・検証は未完了 |
 | `進行中` | 採用済みで、一部 delivery slice の実装・検証が完了 |
 | `保留` | 依存する feature / platform contract の後に検討する |
 | `対象外` | 現行 product scope では採用しない。必要になれば独立 proposal とする |
@@ -49,7 +50,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | C0 | fixed `char` / `int`、pointer、aggregate、fixed array、function pointer、preprocessor subset | 完了 | 現行 C Subset の正本 |
 | C1 | 完全な signedness / integer conversion rule | 候補 | `unsigned` / `short` を構文 alias から意味論へ昇格するか |
 | C2 | `long` / `unsigned long` | 候補 | 32-bit arithmetic helper、layout、format、ABI が必要 |
-| C3 | IEEE binary32 `float` | 保留 | F1。software arithmetic、ABI、conversion を含む |
+| C3 | IEEE binary32 `float` | 完了: 100% | F1 Slice 1/2/3/4完了。optional型・演算・比較・整数変換・文字列変換、両TS ABI |
 | C4 | `double` | 保留 | binary32 の code size / ABI 実績後に別判断 |
 | C5 | VLA | 保留 | dynamic stack と frame ABI の設計を要する |
 | C6 | bit-field / flexible array member | 候補 | layout contract と object model を先に定義する |
@@ -93,8 +94,8 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | --- | --- | --- | --- |
 | N1 | optional fixed point / BCD library type | 完了: 100% | Slice 1/2/3/4 完了。全数値 API、両 ABI、3 platform、縮小配布を検証済み |
 | N2 | BCD decimal library type | N1 へ統合 | 独立 opt-in module として N1 Slice 1/3/4 で実装・検証する |
-| F1 | IEEE-754 binary32 `float` | 保留 | literal / layout / call / return / arithmetic / comparison / conversion を段階導入 |
-| F2 | float formatting / parsing、`%f` | 保留 | F1 arithmetic と code-size 評価後 |
+| F1 | IEEE-754 binary32 `float` | 完了: 100% | [F1 design](scc-float-design.md)。型・搬送・演算・比較・整数変換・文字列/利用例・platform総合検証完了（4/4） |
+| F2 | float formatting / parsing、`%f` | 一部実装済み | 専用buffer API（F2.1）はF1 Slice 3で完了。`%f` はdouble/promotion契約後まで保留 |
 | F3 | `math.h` elementary functions | 保留 | F1 と numerical accuracy policy 後 |
 
 ### 5. Target、toolchain、開発体験
@@ -123,7 +124,13 @@ R0、A1.1 限定 MVP、H1、N1 の完了後、T2/T3 を一つの milestone と�
 platform/配布総合検証で、3/3 slice（100%）を完了した。core 85 / C compiler 1072 / CLI 14 tests、
 openMSX 8構成、縮小配布4構成、通常配布 check:pack が成功。
 対象は16-bit flat配置とprimary-slot cartridgeで、expanded-slotや動的stack guard等は別scope。
-次の候補は F1 の profile/ABI 選択、A4/A6、L1 である。
+次は F1 を採用した。[F1 design](scc-float-design.md) で optional binary32、両TS ABI、
+double/varargs の診断境界、専用文字列変換、4 delivery slice を定義した。
+Slice 1/2/3の型・搬送・設定・四則演算・比較・整数変換・文字列変換は完了し、実装は4/4（100%）。
+独立IEEE/decimal oracle、両ABI CP/M、CLI/project、8配布構成を検証した。
+3元連立方程式の解表示・partial pivoting・残差・特異行列サンプルを提供する。
+Slice 4のraw/MSX RAM・ROM、startup、配布・全体回帰を完了した。
+A4/A6、L1 は後続候補とする。
 
 ## R0 — Runtime のリポジトリ再編成
 
@@ -286,6 +293,10 @@ C scalar type system を変更する前に、有用な十進算術と小数算�
 
 ## F1 — IEEE-754 互換浮動小数点
 
+2026-11-24に採用・設計完了。詳細は [F1 design](scc-float-design.md)。
+以下の判断ゲートは同文書で具体化した。Slice 1/2/3の型・搬送・設定・演算・比較・整数/文字列変換と利用例を実装・検証し、
+実装進捗は4/4 delivery slice（100%）。設計の完了を実装済みとは数えない。
+
 ### 判断ゲート
 
 実装前に初期 C floating profile を一つ選ぶ。推奨する最初の profile は software IEEE-754 binary32 `float`
@@ -305,7 +316,8 @@ C scalar type system を変更する前に、有用な十進算術と小数算�
 1. arithmetic なしで binary32 値を parse / store / pass / return する。
 2. runtime helper による arithmetic と comparison。
 3. integer conversion と deterministic constant folding。
-4. optional な decimal formatting / parsing と選択済み `printf` format。
+4. 専用buffer APIのdecimal formatting / parsing（F2.1）とplatform/配布検証。
+   `printf` の `%f` はdoubleとpromotion契約の別milestoneまで保留する。
 
 ### 受入条件
 

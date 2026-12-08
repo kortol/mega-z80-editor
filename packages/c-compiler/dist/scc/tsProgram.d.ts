@@ -1,4 +1,4 @@
-export type ValueWidth = 1 | 2;
+export type ValueWidth = 1 | 2 | 4;
 export type TsAbiProfile = "ts-internal" | "ts-static-frame";
 export declare function staticFrameEntry(name: string): string;
 export type ProgramSpec = {
@@ -40,12 +40,14 @@ export type AggregateProducerSpec = {
     args?: CallArgSpec[];
     size: number;
     isVariadic?: boolean;
+    floatReturn?: boolean;
 } | {
     kind: "indirectCall";
     target: ExprSpec;
     args?: CallArgSpec[];
     size: number;
     isVariadic?: boolean;
+    floatReturn?: boolean;
 } | {
     kind: "comma";
     left: ExprSpec;
@@ -93,6 +95,7 @@ export type AggregateConsumerSpec = {
 export type CallArgSpec = {
     kind: "expr";
     expr: ExprSpec;
+    width?: ValueWidth;
 } | {
     kind: "aggregateConsumer";
     consumer: Extract<AggregateConsumerSpec, {
@@ -171,7 +174,7 @@ export type ExprSpec = {
     kind: "incDecLocal";
     offset: number;
     width: ValueWidth;
-    step: 1 | 2;
+    step: number;
     op: "++" | "--";
     mode: "prefix" | "postfix";
 } | {
@@ -330,12 +333,14 @@ export type AggregateProducerIR = {
     args?: CallArgIR[];
     size: number;
     isVariadic?: boolean;
+    floatReturn?: boolean;
 } | {
     kind: "indirectCall";
     target: ExprIR;
     args?: CallArgIR[];
     size: number;
     isVariadic?: boolean;
+    floatReturn?: boolean;
 } | {
     kind: "comma";
     left: ExprIR;
@@ -383,6 +388,7 @@ export type AggregateConsumerIR = {
 export type CallArgIR = {
     kind: "expr";
     expr: ExprIR;
+    width?: ValueWidth;
 } | {
     kind: "aggregateConsumer";
     consumer: Extract<AggregateConsumerIR, {
@@ -390,6 +396,9 @@ export type CallArgIR = {
     }>;
 };
 export type ExprIR = {
+    kind: "argAddress";
+    slot: number;
+} | {
     kind: "initializedAddress";
     initializers: StmtIRHigh[];
     address: ExprIR;
@@ -452,7 +461,7 @@ export type ExprIR = {
     kind: "incDecLocal";
     slot: number;
     width: ValueWidth;
-    step: 1 | 2;
+    step: number;
     op: "++" | "--";
     mode: "prefix" | "postfix";
 } | {
@@ -552,6 +561,7 @@ export type ExprIR = {
     isVariadic?: boolean;
 };
 export type FunctionIR = {
+    floatReturn?: boolean;
     name: string;
     abi?: TsAbiProfile;
     params: ValueWidth[];
