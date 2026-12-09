@@ -4,6 +4,8 @@ exports.staticFrameEntry = staticFrameEntry;
 exports.emitProgram = emitProgram;
 exports.lowerFunctionIR = lowerFunctionIR;
 function staticFrameEntry(name) {
+    if (name.startsWith("__ts_i16_"))
+        return name.replace("__ts_i16_", "__ts_static_frame_i16_");
     if (name.startsWith("__ts_f32_v1_"))
         return name.replace("__ts_f32_v1_", "__ts_static_frame_f32_v1_");
     return name === "main" ? name : `__ts_static_frame_v1_${name}`;
@@ -21,6 +23,7 @@ function emitProgram(spec) {
     for (const fn of spec.functions) {
         lines.push(...emitFunction(fn, spec.functions));
     }
+    lines.push(...(spec.privateCode ?? []));
     if (spec.data && spec.data.length > 0) {
         lines.push("\t.area\t_DATA");
         for (const item of spec.data) {

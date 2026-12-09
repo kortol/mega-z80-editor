@@ -40,6 +40,7 @@ export type Mz80CcOptions = {
   startup?: RuntimeStartupOptions | false;
   compiler?: "sccz80" | "ts";
   tsAbi?: "internal" | "static-frame";
+  integerModel?: "legacy16" | "c89-16";
   runtime?: RuntimeSelection;
   libraries?: string[];
   includeDirs?: string[];
@@ -217,13 +218,14 @@ export function buildProjectTarget(
     : path.join(path.dirname(target.output), `.mz80-scc-${target.name}`);
   if (target.cc?.compiler && !["sccz80", "ts"].includes(target.cc.compiler)) throw new Error("Unknown C compiler");
   if (typeof target.runtime?.name === "object" && target.runtime.name.features?.length && target.cc?.compiler !== "ts") throw new Error("Numeric runtime features require compiler: ts");
+  if(target.cc?.integerModel && target.cc.compiler!=="ts")throw new Error("integerModel requires compiler: ts");
   if (target.cc?.tsAbi && target.cc.compiler !== "ts") throw new Error("tsAbi requires compiler: ts");
   if (target.cc?.tsAbi && !["internal", "static-frame"].includes(target.cc.tsAbi)) throw new Error("Unknown TS ABI");
   if (target.cc?.tsAbi === "static-frame" && target.modules.filter((mod) => mod.kind === "c").length !== 1) {
     throw new Error("ts-static-frame requires exactly one C translation unit");
   }
   const compilerAdapter = target.cc?.compiler === "ts"
-    ? new TsSccCompilerAdapter({ abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
+    ? new TsSccCompilerAdapter({ integerModel:target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
     : new ExternalSccCompilerAdapter({
     dcppPath: target.cc?.dcpp,
     sccz80Path: target.cc?.sccz80,

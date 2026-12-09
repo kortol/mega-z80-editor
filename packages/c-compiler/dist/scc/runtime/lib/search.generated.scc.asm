@@ -1,13 +1,273 @@
+	.globl	mz80_search_valid
 	.globl	mz80_search_at
 	.globl	qsort
 	.globl	bsearch
-	.globl	mz80_search_cpu_asr
 	.globl	mz80_search_cpu_le
+	.globl	mz80_search_cpu_gt
+	.globl	mz80_search_cpu_asr
+	.globl	mz80_search_cpu_eq
 	.globl	mz80_search_cpu_lt
 	.globl	mz80_search_cpu_ge
-	.globl	mz80_search_cpu_gt
 	.module	search.i
 	.area	_CODE
+mz80_search_valid:
+	dec	sp
+	dec	sp
+	dec	sp
+	dec	sp
+	dec	sp
+	dec	sp
+	ld	hl,#10
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#0
+	pop	de
+	call	mz80_search_cpu_le
+	ld	a,h
+	or	l
+	jp	nz,.mz80_search_valid_2000
+	ld	hl,#8
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#0
+	pop	de
+	call	mz80_search_cpu_le
+	ld	a,h
+	or	l
+	jp	nz,.mz80_search_valid_2000
+.mz80_search_valid_2001:
+	ld	hl,#0
+	jp	.mz80_search_valid_2002
+.mz80_search_valid_2000:
+	ld	hl,#1
+.mz80_search_valid_2002:
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_2
+	ld	hl,#0
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
+	jp	.mz80_search_valid_3
+.mz80_search_valid_2:
+.mz80_search_valid_3:
+	ld	hl,#10
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#2
+	add	hl,sp
+	pop	de
+	ld	(hl),e
+	inc	hl
+	ld	(hl),d
+	ld	hl,#8
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#4
+	add	hl,sp
+	pop	de
+	ld	(hl),e
+	inc	hl
+	ld	(hl),d
+	ld	hl,#4
+	add	hl,sp
+	ld	(hl),#0
+	inc	hl
+	ld	(hl),#0
+.mz80_search_valid_4:
+	ld	hl,#0
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_6
+	ld	hl,#0
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#1
+	pop	de
+	ld	a,h
+	and	d
+	ld	h,a
+	ld	a,l
+	and	e
+	ld	l,a
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_7
+	ld	hl,#2
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#32767
+	push	hl
+	ld	hl,#8
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	pop	de
+	ex	de,hl
+	or	a
+	sbc	hl,de
+	pop	de
+	call	mz80_search_cpu_gt
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_9
+	ld	hl,#0
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
+	jp	.mz80_search_valid_10
+.mz80_search_valid_9:
+.mz80_search_valid_10:
+	ld	hl,#4
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#4
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	pop	de
+	add	hl,de
+	push	hl
+	ld	hl,#6
+	add	hl,sp
+	pop	de
+	ld	(hl),e
+	inc	hl
+	ld	(hl),d
+	jp	.mz80_search_valid_8
+.mz80_search_valid_7:
+.mz80_search_valid_8:
+	ld	hl,#0
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#1
+	pop	de
+	call	mz80_search_cpu_asr
+	push	hl
+	ld	hl,#2
+	add	hl,sp
+	pop	de
+	ld	(hl),e
+	inc	hl
+	ld	(hl),d
+	ld	hl,#0
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_11
+	ld	hl,#2
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#16383
+	pop	de
+	call	mz80_search_cpu_gt
+	ld	a,h
+	or	l
+	jp	z,.mz80_search_valid_13
+	ld	hl,#0
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
+	jp	.mz80_search_valid_14
+.mz80_search_valid_13:
+.mz80_search_valid_14:
+	ld	hl,#2
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#4
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	pop	de
+	add	hl,de
+	push	hl
+	ld	hl,#4
+	add	hl,sp
+	pop	de
+	ld	(hl),e
+	inc	hl
+	ld	(hl),d
+	jp	.mz80_search_valid_12
+.mz80_search_valid_11:
+.mz80_search_valid_12:
+.mz80_search_valid_5:
+	jp	.mz80_search_valid_4
+.mz80_search_valid_6:
+	ld	hl,#1
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
 mz80_search_at:
 	dec	sp
 	dec	sp
@@ -248,6 +508,47 @@ qsort:
 	ld	h,(hl)
 	ld	l,a
 	push	hl
+	ld	hl,#19
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	call	mz80_search_valid
+	pop	bc
+	pop	bc
+	push	hl
+	ld	hl,#0
+	pop	de
+	call	mz80_search_cpu_eq
+	ld	a,h
+	or	l
+	jp	z,.qsort_4
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
+	jp	.qsort_5
+.qsort_4:
+.qsort_5:
+	ld	hl,#19
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
 	ld	hl,#1
 	pop	de
 	call	mz80_search_cpu_asr
@@ -258,7 +559,7 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_4:
+.qsort_6:
 	ld	hl,#0
 	add	hl,sp
 	ld	a,(hl)
@@ -267,7 +568,7 @@ qsort:
 	ld	l,a
 	ld	a,h
 	or	l
-	jp	z,.qsort_6
+	jp	z,.qsort_8
 	ld	hl,#0
 	add	hl,sp
 	ld	a,(hl)
@@ -281,7 +582,7 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_7:
+.qsort_9:
 	ld	hl,#2
 	add	hl,sp
 	ld	a,(hl)
@@ -299,7 +600,7 @@ qsort:
 	call	mz80_search_cpu_lt
 	ld	a,h
 	or	l
-	jp	z,.qsort_9
+	jp	z,.qsort_11
 	ld	hl,#2
 	add	hl,sp
 	ld	a,(hl)
@@ -313,7 +614,7 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_10:
+.qsort_12:
 	ld	hl,#4
 	add	hl,sp
 	ld	a,(hl)
@@ -331,7 +632,7 @@ qsort:
 	call	mz80_search_cpu_ge
 	ld	a,h
 	or	l
-	jp	z,.qsort_12
+	jp	z,.qsort_14
 	ld	hl,#21
 	add	hl,sp
 	ld	a,(hl)
@@ -439,11 +740,11 @@ qsort:
 	call	mz80_search_cpu_le
 	ld	a,h
 	or	l
-	jp	z,.qsort_13
-	jp	.qsort_12
+	jp	z,.qsort_15
 	jp	.qsort_14
-.qsort_13:
-.qsort_14:
+	jp	.qsort_16
+.qsort_15:
+.qsort_16:
 	ld	hl,#17
 	add	hl,sp
 	ld	a,(hl)
@@ -457,7 +758,7 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_15:
+.qsort_17:
 	ld	hl,#6
 	add	hl,sp
 	ld	a,(hl)
@@ -466,7 +767,7 @@ qsort:
 	ld	l,a
 	ld	a,h
 	or	l
-	jp	z,.qsort_17
+	jp	z,.qsort_19
 	ld	hl,#9
 	add	hl,sp
 	ld	a,(hl)
@@ -567,9 +868,9 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_16:
-	jp	.qsort_15
-.qsort_17:
+.qsort_18:
+	jp	.qsort_17
+.qsort_19:
 	ld	hl,#4
 	add	hl,sp
 	ld	a,(hl)
@@ -594,9 +895,9 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_11:
-	jp	.qsort_10
-.qsort_12:
+.qsort_13:
+	jp	.qsort_12
+.qsort_14:
 	ld	hl,#2
 	add	hl,sp
 	ld	a,(hl)
@@ -614,9 +915,9 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_8:
-	jp	.qsort_7
-.qsort_9:
+.qsort_10:
+	jp	.qsort_9
+.qsort_11:
 	ld	hl,#0
 	add	hl,sp
 	ld	a,(hl)
@@ -634,9 +935,9 @@ qsort:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.qsort_5:
-	jp	.qsort_4
-.qsort_6:
+.qsort_7:
+	jp	.qsort_6
+.qsort_8:
 	inc	sp
 	inc	sp
 	inc	sp
@@ -712,6 +1013,45 @@ bsearch:
 	jp	.bsearch_3
 .bsearch_2:
 .bsearch_3:
+	ld	hl,#16
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	ld	hl,#16
+	add	hl,sp
+	ld	a,(hl)
+	inc	hl
+	ld	h,(hl)
+	ld	l,a
+	push	hl
+	call	mz80_search_valid
+	pop	bc
+	pop	bc
+	push	hl
+	ld	hl,#0
+	pop	de
+	call	mz80_search_cpu_eq
+	ld	a,h
+	or	l
+	jp	z,.bsearch_4
+	ld	hl,#0
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	inc	sp
+	ret
+	jp	.bsearch_5
+.bsearch_4:
+.bsearch_5:
 	ld	hl,#0
 	add	hl,sp
 	ld	(hl),#0
@@ -730,7 +1070,7 @@ bsearch:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-.bsearch_4:
+.bsearch_6:
 	ld	hl,#0
 	add	hl,sp
 	ld	a,(hl)
@@ -748,7 +1088,7 @@ bsearch:
 	call	mz80_search_cpu_lt
 	ld	a,h
 	or	l
-	jp	z,.bsearch_6
+	jp	z,.bsearch_8
 	ld	hl,#0
 	add	hl,sp
 	ld	a,(hl)
@@ -863,7 +1203,7 @@ bsearch:
 	call	mz80_search_cpu_lt
 	ld	a,h
 	or	l
-	jp	z,.bsearch_7
+	jp	z,.bsearch_9
 	ld	hl,#4
 	add	hl,sp
 	ld	a,(hl)
@@ -877,8 +1217,8 @@ bsearch:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-	jp	.bsearch_8
-.bsearch_7:
+	jp	.bsearch_10
+.bsearch_9:
 	ld	hl,#6
 	add	hl,sp
 	ld	a,(hl)
@@ -891,7 +1231,7 @@ bsearch:
 	call	mz80_search_cpu_gt
 	ld	a,h
 	or	l
-	jp	z,.bsearch_9
+	jp	z,.bsearch_11
 	ld	hl,#4
 	add	hl,sp
 	ld	a,(hl)
@@ -909,8 +1249,8 @@ bsearch:
 	ld	(hl),e
 	inc	hl
 	ld	(hl),d
-	jp	.bsearch_10
-.bsearch_9:
+	jp	.bsearch_12
+.bsearch_11:
 	ld	hl,#8
 	add	hl,sp
 	ld	a,(hl)
@@ -928,11 +1268,11 @@ bsearch:
 	inc	sp
 	inc	sp
 	ret
+.bsearch_12:
 .bsearch_10:
+.bsearch_7:
+	jp	.bsearch_6
 .bsearch_8:
-.bsearch_5:
-	jp	.bsearch_4
-.bsearch_6:
 	ld	hl,#0
 	inc	sp
 	inc	sp

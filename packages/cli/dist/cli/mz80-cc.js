@@ -15,6 +15,8 @@ function compileSccProgramFromCli(logger, inputFile, outputFile, opts) {
         throw new Error("target config must contain only memory and startup");
     const memory = opts.memory ?? targetConfig.memory;
     const defaultCom = /\.com$/i.test(resolvedOutput);
+    if (opts.integerModel && opts.compiler !== "ts")
+        throw new Error("integerModel requires compiler: ts");
     if (opts.tsAbi && opts.compiler !== "ts")
         throw new Error("tsAbi requires compiler: ts");
     if (typeof opts.runtime === "object" && opts.runtime.features?.length && opts.compiler !== "ts")
@@ -22,7 +24,7 @@ function compileSccProgramFromCli(logger, inputFile, outputFile, opts) {
     if (opts.tsAbi && !["internal", "static-frame"].includes(opts.tsAbi))
         throw new Error("Unknown TS ABI");
     const compilerAdapter = opts.compiler === "ts"
-        ? new c_compiler_2.TsSccCompilerAdapter({ abi: opts.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
+        ? new c_compiler_2.TsSccCompilerAdapter({ integerModel: opts.integerModel, abi: opts.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
         : new c_compiler_2.ExternalSccCompilerAdapter({
             dcppPath: opts.dcpp,
             sccz80Path: opts.sccz80,

@@ -2,6 +2,8 @@
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const os = require("node:os");
+const assert = require("node:assert/strict");
 const { smokeDap } = require("./smoke-dap.cjs");
 
 const extensionRoot = path.resolve(process.argv[2] ?? "");
@@ -97,8 +99,29 @@ async function verifyLsp(lspEntry) {
   }
 }
 
+function verifyIntegerCompiler(runtime) {
+  const { compileSccProgram, TsSccCompilerAdapter } = require(path.join(runtime, "c-compiler"));
+  const { createLogger, Z80DebugCore } = require(path.join(runtime, "core"));
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "mz80-vsix-integer-"));
+  try {
+    for (const abi of ["ts-internal", "ts-static-frame"]) {
+      const stage = path.join(directory, abi); fs.mkdirSync(stage);
+      const inputFile = path.join(stage, "probe.c"), outputFile = path.join(stage, "probe.com");
+      fs.writeFileSync(inputFile, '#include <stdio.h>\n#include <stddef.h>\n#ifndef MZ80_INTEGER_C89_16\n#error missing integer model\n#endif\nunsigned int input=65535U;size_t result;float converted;int main(){converted=input;result=converted;if(input/2U!=32767U || (input>>15)!=1U || result!=65535U) return 1;puts("C1VSIX");return 0;}');
+      compileSccProgram(createLogger("quiet"), { inputFile, outputFile, tempDir: stage, runtime: { platform: "cpm", profile: "full", features: ["float"] }, com: true, map: true }, { compilerAdapter: new TsSccCompilerAdapter({ abi, integerModel: "c89-16" }) });
+      const core = new Z80DebugCore(false); core.setCpm22Enabled(true); core.setAllowOutOfImage(true);
+      core.loadImage(fs.readFileSync(outputFile), 256); core.setEntry(256);
+      assert.equal(core.run(100000000).reason, "BDOS 0: terminate"); assert.equal(core.getOutput(), "C1VSIX\n");
+      const map = fs.readFileSync(path.join(stage, "probe.map"), "utf8");
+      assert.deepEqual(core.readMemory(parseInt(/^RESULT\s*= \$([0-9a-f]+)/im.exec(map)[1], 16), 2), [255, 255]);
+    }
+    console.log("[vsix] packaged C1 integer/size_t/float compiler and CP/M runtime passed both ABIs");
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+}
+
 async function main() {
   const runtime = path.join(extensionRoot, "server", "node_modules", "@mz80");
+  verifyIntegerCompiler(runtime);
   await verifyLsp(path.join(runtime, "lsp", "dist", "index.js"));
   await smokeDap(path.join(runtime, "cli", "dist", "index.js"), extensionRoot);
   console.log("[vsix] packaged LSP diagnostics/semantic tokens and DAP initialization are valid");

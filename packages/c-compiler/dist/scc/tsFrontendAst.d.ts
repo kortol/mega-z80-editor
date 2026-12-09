@@ -1,3 +1,5 @@
+import type { IntegerType } from "./integerModel";
+export type IntegerModel = "legacy16" | "c89-16";
 export type ScalarType = "char" | "int" | "float";
 export type AggregateKind = "struct" | "union";
 export type TypeQualifiers = {
@@ -17,12 +19,14 @@ export type AggregateTypeRef = {
 };
 export type PointerTypeRef = {
     kind: "pointer";
+    pointeeIntegerType?: IntegerType;
     pointee: PointerPointee;
     qualifiers?: TypeQualifiers;
     pointeeQualifiers?: TypeQualifiers;
 };
 export type ArrayPointerTypeRef = {
     kind: "arrayPointer";
+    elementIntegerType?: IntegerType;
     elementType: ScalarType;
     elementValueType?: AggregateTypeRef | PointerTypeRef | FunctionPointerTypeRef | ArrayPointerTypeRef;
     length: number;
@@ -40,10 +44,12 @@ export type ArrayElementTypeRef = ScalarType | AggregateTypeRef | PointerTypeRef
 export type PointerPointee = ScalarType | VoidTypeRef | AggregateTypeRef | PointerTypeRef | ArrayPointerTypeRef | FunctionPointerTypeRef;
 export type SourceType = VoidTypeRef | {
     kind: "scalar";
+    integerType?: IntegerType;
     name: ScalarType;
     qualifiers?: TypeQualifiers;
 } | AggregateTypeRef | PointerTypeRef | FunctionPointerTypeRef | {
     kind: "array";
+    elementIntegerType?: IntegerType;
     elementType: ScalarType;
     elementValueType?: Exclude<ArrayElementTypeRef, ScalarType>;
     dimensions?: number[];
@@ -53,6 +59,7 @@ export type SourceType = VoidTypeRef | {
 };
 export type SourceProgram = {
     kind: "program";
+    integerModel?: IntegerModel;
     functionDeclarations?: Array<Omit<SourceFunction, "body">>;
     aggregates: SourceAggregateDef[];
     globals: SourceGlobalDecl[];
@@ -88,6 +95,7 @@ export type SourceLocalDecl = {
     name: string;
     type: SourceType;
     isStatic?: boolean;
+    isRegister?: boolean;
     initializer?: SourceInitializer;
 };
 export type SourceGlobalDecl = {
@@ -269,6 +277,7 @@ export type SourceForInit = SourceSimpleStmt | {
     name: string;
     type: SourceType;
     isStatic?: boolean;
+    isRegister?: boolean;
     initializer?: SourceInitializer;
     initStatements?: SourceSimpleStmt[];
 };
@@ -282,6 +291,7 @@ export type SourceExpr = {
 } | {
     kind: "const";
     value: number;
+    integerType?: IntegerType;
 } | {
     kind: "string";
     value: string;
@@ -498,4 +508,5 @@ export type SourceExpr = {
     isUnaryNegation?: boolean;
     isUnaryPlus?: boolean;
     isCompoundAssignment?: boolean;
+    isArrayIndexAddress?: boolean;
 };

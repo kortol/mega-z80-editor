@@ -2,6 +2,7 @@ export type ValueWidth = 1 | 2 | 4;
 export type TsAbiProfile = "ts-internal" | "ts-static-frame";
 export declare function staticFrameEntry(name: string): string;
 export type ProgramSpec = {
+    privateCode?: string[];
     moduleName: string;
     exports?: string[];
     externs?: string[];
@@ -242,7 +243,7 @@ export type ExprSpec = {
     kind: "helperBinary";
     left: ExprSpec;
     right: ExprSpec;
-    helper: ".mul" | ".asl" | ".asr";
+    helper: string;
 } | {
     kind: "divmod";
     left: ExprSpec;
@@ -529,7 +530,7 @@ export type ExprIR = {
     kind: "helperBinary";
     left: ExprIR;
     right: ExprIR;
-    helper: ".mul" | ".asl" | ".asr";
+    helper: string;
 } | {
     kind: "divmod";
     left: ExprIR;

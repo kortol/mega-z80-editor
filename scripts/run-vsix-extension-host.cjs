@@ -4,7 +4,7 @@ const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
 const extensionPackage = path.join(root, "editor", "vscode-ext");
-const { runTests } = require(require.resolve("@vscode/test-electron", { paths: [extensionPackage] }));
+const { runTests, downloadAndUnzipVSCode } = require(require.resolve("@vscode/test-electron", { paths: [extensionPackage] }));
 const extensionDevelopmentPath = path.resolve(process.argv[2] ?? "");
 if (!fs.existsSync(path.join(extensionDevelopmentPath, "package.json"))) {
   throw new Error("usage: node scripts/run-vsix-extension-host.cjs <extracted-extension-directory>");
@@ -25,10 +25,19 @@ async function main() {
   const extensions = path.join(temporary, "extensions");
   fs.mkdirSync(workspace);
   try {
+    const isolated = process.env.MZ80_VSCODE_TEST_DOWNLOAD === "1";
+    const cachePath = path.join(root, ".tmp", "vscode-test");
+    if (isolated) fs.mkdirSync(cachePath, { recursive: true });
+    const vscodeExecutablePath = isolated
+      ? await downloadAndUnzipVSCode({ version: "stable", cachePath })
+      : installedVsCode();
+    // The official archive becomes portable in our cache. It then uses its
+    // own update/user-data state, independent of an installed Code update.
+    if (isolated && process.platform === "win32") fs.mkdirSync(path.join(path.dirname(vscodeExecutablePath), "data"), { recursive: true });
     await runTests({
       extensionDevelopmentPath,
-      extensionTestsPath: path.join(root, "tools", "vsix-extension-host-test.cjs"),
-      vscodeExecutablePath: installedVsCode(),
+      extensionTestsPath: path.join(__dirname, "vsix-extension-host-test.cjs"),
+      vscodeExecutablePath,
       launchArgs: [workspace, `--user-data-dir=${userData}`, `--extensions-dir=${extensions}`],
       extensionTestsEnv: { MZ80_VSIX_SMOKE_WORKSPACE: workspace },
     });

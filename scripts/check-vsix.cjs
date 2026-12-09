@@ -90,8 +90,8 @@ try {
   }
   verifyRuntimeManifests(runtime);
   run(process.execPath, [path.join(runtime, "@mz80", "cli", "dist", "index.js"), "--help"], temp);
-  run(process.execPath, [path.join(root, "tools", "smoke-vsix-runtime.cjs"), extracted], root);
-  run(process.execPath, [path.join(root, "tools", "run-vsix-extension-host.cjs"), extracted], root);
+  run(process.execPath, [path.join(__dirname, "smoke-vsix-runtime.cjs"), extracted], root);
+  run(process.execPath, [path.join(__dirname, "run-vsix-extension-host.cjs"), extracted], root);
   console.log("[vsix] package content, LSP, CLI, DAP, and runtime dependencies are self-contained");
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });

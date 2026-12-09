@@ -4,6 +4,7 @@ exports.parseProgram = parseProgram;
 exports.stripLineComments = stripLineComments;
 exports.parseExpression = parseExpression;
 const float32_1 = require("./float32");
+const integerModel_1 = require("./integerModel");
 const tsFrontendDiagnostics_1 = require("./tsFrontendDiagnostics");
 const BINARY_PRECEDENCE = [
     { ops: ["||"] },
@@ -17,8 +18,11 @@ const BINARY_PRECEDENCE = [
     { ops: ["*", "/", "%"] },
 ];
 function parseProgram(sourceText, file, options = {}) {
+    if (options.integerModel !== undefined && options.integerModel !== "legacy16" && options.integerModel !== "c89-16")
+        throw new Error("Unknown integer model");
     const normalized = stripLineComments(sourceText);
     const context = {
+        integerModel: options.integerModel ?? "legacy16",
         floatEnabled: options.floatEnabled ?? true,
         file,
         normalized,
@@ -79,12 +83,12 @@ function parseProgram(sourceText, file, options = {}) {
                 const paramsText = normalized.slice(paramsStart, paramsEnd);
                 const entries = splitTopLevelArgs(paramsText);
                 const hasFloatParameter = entries.some(({ text }) => containsFloatType(parseTypeText(context, text.trim()) ?? parseTypeDeclarator(context, text.trim())?.type));
-                if (returnType && (containsFloatType(returnType) || hasFloatParameter)) {
+                if (returnType && (context.integerModel === "c89-16" || containsFloatType(returnType) || hasFloatParameter)) {
                     const namedParams = entries.map(({ text }, index) => {
                         const type = parseTypeText(context, text.trim());
                         return type && type.kind !== "void" ? `${text} __prototype_arg_${index}` : text;
                     }).join(",");
-                    functionDeclarations.push({ kind: "function", name: match[3], returnType, params: parseParams(context, namedParams, match[3], match.index) });
+                    functionDeclarations.push({ kind: "function", name: match[3], returnType, params: parseParams(context, namedParams, match[3], match.index), ...(isVariadicParamsText(paramsText) ? { isVariadic: true } : {}) });
                 }
             }
             headerPattern.lastIndex = paramsEnd + 1;
@@ -219,6 +223,7 @@ function parseProgram(sourceText, file, options = {}) {
     }
     return {
         kind: "program",
+        ...(context.integerModel === "c89-16" ? { integerModel: context.integerModel } : {}),
         ...(functionDeclarations.length ? { functionDeclarations } : {}),
         aggregates,
         globals: [...globals, ...(context.literalGlobals ?? [])],
@@ -504,7 +509,8 @@ function parseStatement(context, statementText, functionName, offset) {
         return { kind: "stmt", statement: { kind: "continue" } };
     }
     const isStaticLocal = /^\s*static\b/.test(statementText);
-    const declaration = parseDeclaration(context, statementText);
+    const isRegisterLocal = /^\s*register\b/.test(statementText);
+    const declaration = parseDeclaration(context, statementText.replace(/^\s*(?:auto|register)\b/, ''));
     if (declaration) {
         (context.declaredTypes ??= new Map()).set(`${functionName}:${declaration.name}`, declaration.type);
         if (declaration.type.kind === "array") {
@@ -519,6 +525,7 @@ function parseStatement(context, statementText, functionName, offset) {
                         kind: "localDecl",
                         name: sizedDeclaration.name,
                         type: { ...declaration.type, length: sizedDeclaration.length },
+                        ...(isRegisterLocal ? { isRegister: true } : {}),
                     },
                     extraStatements: initStatements,
                 };
@@ -539,6 +546,7 @@ function parseStatement(context, statementText, functionName, offset) {
                     name: declaration.name,
                     type: declaration.type,
                     ...(isStaticLocal ? { isStatic: true } : {}),
+                    ...(isRegisterLocal ? { isRegister: true } : {}),
                     initializer,
                 },
                 extraStatements: initializer
@@ -557,6 +565,7 @@ function parseStatement(context, statementText, functionName, offset) {
                 name: declaration.name,
                 type: declarationToSourceType(declaration),
                 ...(isStaticLocal ? { isStatic: true } : {}),
+                ...(isRegisterLocal ? { isRegister: true } : {}),
                 initializer,
             },
             extraStatements: initializer
@@ -1250,7 +1259,7 @@ function parseExpressionByPrecedence(context, exprText, functionName, offset, le
     if (level >= BINARY_PRECEDENCE.length) {
         return parsePrimaryExpr(context, exprText, functionName, offset);
     }
-    const match = findTopLevelBinaryOp(exprText, BINARY_PRECEDENCE[level].ops);
+    const match = findTopLevelBinaryOp(exprText, BINARY_PRECEDENCE[level].ops, context);
     if (match) {
         return {
             kind: "binary",
@@ -1583,6 +1592,10 @@ function parsePrimaryExpr(context, exprText, functionName, offset) {
     if (trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
         return { kind: "string", value: decodeStringLiteral(trimmed, context, offset, functionName) };
     }
+    if (context.integerModel === "c89-16" && /^(?:0[xX][0-9a-fA-F]+|[0-9]+)[uUlL]*$/.test(trimmed)) {
+        const value = (0, integerModel_1.parseIntegerLiteral)(trimmed);
+        return { kind: "const", value: value.bits, integerType: value.type };
+    }
     if (/^\d+$/.test(trimmed)) {
         return { kind: "const", value: Number.parseInt(trimmed, 10) };
     }
@@ -1596,9 +1609,14 @@ function parsePrimaryExpr(context, exprText, functionName, offset) {
     }
     const arrayPointerElement = parseArrayPointerElementAccess(trimmed);
     if (arrayPointerElement) {
+        const pointer = parseExpression(context, arrayPointerElement.pointerText, functionName, offset + trimmed.indexOf(arrayPointerElement.pointerText));
+        // Only this synthesized addition implements an array subscript. The index
+        // expression remains independent, including its unsupported C1 operators.
+        if (context.integerModel === "c89-16" && arrayPointerElement.isIndexAddress && pointer.kind === "binary")
+            pointer.isArrayIndexAddress = true;
         return {
             kind: "arrayPointerElement",
-            pointer: parseExpression(context, arrayPointerElement.pointerText, functionName, offset + trimmed.indexOf(arrayPointerElement.pointerText)),
+            pointer,
             index: parseExpression(context, arrayPointerElement.indexText, functionName, offset + trimmed.lastIndexOf(arrayPointerElement.indexText)),
         };
     }
@@ -1765,6 +1783,7 @@ function isVariadicParamsText(paramsText) {
     return entries.at(-1)?.text.trim() === "...";
 }
 function parseParam(context, paramText, functionName, offset) {
+    paramText = paramText.replace(/^\s*register\b/, '');
     const declarator = parseTypeDeclarator(context, paramText);
     if (declarator && declarator.type.kind !== "void") {
         return {
@@ -2287,7 +2306,7 @@ function findDoWhileKeywordIndex(text) {
     }
     return -1;
 }
-function findTopLevelBinaryOp(exprText, ops) {
+function findTopLevelBinaryOp(exprText, ops, context) {
     let depth = 0;
     let bracketDepth = 0;
     let inString = false;
@@ -2341,11 +2360,15 @@ function findTopLevelBinaryOp(exprText, ops) {
         }
         if ((matchedOp === "+" || matchedOp === "-") && /(?:^|[^\w.])(?:\d+(?:\.\d*)?|\.\d+)[eE]$/.test(exprText.slice(0, opIndex)) && /\d/.test(exprText[opIndex + 1] ?? ""))
             continue;
-        if (matchedOp === "*" && isUnaryStarAt(exprText, opIndex)) {
+        if ((matchedOp === "*" || matchedOp === "&") && isUnaryStarAt(exprText, opIndex)) {
             continue;
         }
         const leftText = exprText.slice(0, opIndex).trim();
         const rightText = exprText.slice(opIndex + matchedOp.length).trim();
+        if (leftText === 'sizeof' && ['&', '*', '+', '-'].includes(matchedOp))
+            continue;
+        if (['&', '*', '+', '-'].includes(matchedOp) && leftText.startsWith('(') && findMatchingParenInText(leftText, 0) === leftText.length - 1 && parseTypeText(context, leftText.slice(1, -1)))
+            continue;
         if (leftText.length === 0 || rightText.length === 0) {
             continue;
         }
@@ -2461,7 +2484,9 @@ function parseNamedType(context, text) {
     if (normalizedBuiltin === "int" || normalizedBuiltin === "char" || normalizedBuiltin === "float") {
         if (normalizedBuiltin === "float" && context.floatEnabled === false)
             throw new Error("Runtime feature 'float' must be selected for C float");
-        return makeScalarType(normalizedBuiltin, qualifiers);
+        const scalar = makeScalarType(normalizedBuiltin, qualifiers);
+        return context.integerModel === "c89-16" && normalizedBuiltin !== "float"
+            ? { ...scalar, integerType: canonicalIntegerType(trimmed) } : scalar;
     }
     const aggregateMatch = /^(struct|union)\s+([A-Za-z_]\w*)$/.exec(trimmed);
     if (aggregateMatch) {
@@ -2469,7 +2494,7 @@ function parseNamedType(context, text) {
     }
     const enumMatch = /^enum\s+([A-Za-z_]\w*)$/.exec(trimmed);
     if (enumMatch) {
-        return makeScalarType("int", qualifiers);
+        return { ...makeScalarType("int", qualifiers), ...(context.integerModel === "c89-16" ? { integerType: "int" } : {}) };
     }
     const typedefType = context.typedefs.get(trimmed);
     return typedefType ? withTypeQualifiers(typedefType, qualifiers) : null;
@@ -2504,6 +2529,14 @@ function normalizeBuiltinTypeName(text) {
             return null;
     }
 }
+function canonicalIntegerType(text) {
+    const unsigned = /\bunsigned\b/.test(text);
+    if (/\bchar\b/.test(text))
+        return unsigned ? "unsigned char" : /\bsigned\b/.test(text) ? "signed char" : "char";
+    if (/\bshort\b/.test(text))
+        return unsigned ? "unsigned short" : "short";
+    return unsigned ? "unsigned int" : "int";
+}
 function parseTypeText(context, text) {
     const trimmed = normalizeTypeText(text);
     if (trimmed.length === 0) {
@@ -2524,6 +2557,7 @@ function parseTypeText(context, text) {
         current = {
             kind: "pointer",
             pointee: sourceTypeToPointerPointee(current),
+            ...(current.kind === "scalar" && current.integerType ? { pointeeIntegerType: current.integerType } : {}),
             ...(hasQualifiers(qualifiers) ? { qualifiers } : {}),
             ...(hasQualifiers(getTypeQualifiers(current)) ? { pointeeQualifiers: getTypeQualifiers(current) } : {}),
         };
@@ -2571,6 +2605,9 @@ function sourceTypeToPointerPointee(type) {
     }
     return type;
 }
+function integerPointeeMetadata(type) {
+    return type.kind === "scalar" && type.integerType ? { pointeeIntegerType: type.integerType } : {};
+}
 function parseTypeDeclarator(context, text) {
     const trimmed = text.trim();
     const balancedFunctionPointer = parseBalancedFunctionPointerDeclarator(trimmed);
@@ -2603,7 +2640,7 @@ function parseTypeDeclarator(context, text) {
         }
         let type = functionPointer;
         for (let index = 1; index < balancedFunctionPointer.pointerDepth; index += 1) {
-            type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type) };
+            type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type), ...integerPointeeMetadata(type) };
         }
         return { name: balancedFunctionPointer.name, type };
     }
@@ -2662,7 +2699,7 @@ function parseTypeDeclarator(context, text) {
             ...(isVariadicParamsText(functionPointerMatch[4]) ? { isVariadic: true } : {}),
         };
         for (let index = 1; index < functionPointerMatch[2].length; index += 1) {
-            type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type) };
+            type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type), ...integerPointeeMetadata(type) };
         }
         return {
             name: functionPointerMatch[3],
@@ -2685,7 +2722,7 @@ function parseTypeDeclarator(context, text) {
             type: {
                 kind: "array",
                 elementType: "char",
-                elementValueType: { kind: "pointer", pointee: sourceTypeToPointerPointee(pointeeType) },
+                elementValueType: { kind: "pointer", pointee: sourceTypeToPointerPointee(pointeeType), ...integerPointeeMetadata(pointeeType) },
                 length,
                 dimensions: trailingDimensions.length > 0 ? trailingDimensions : undefined,
             },
@@ -2711,6 +2748,7 @@ function parseTypeDeclarator(context, text) {
         const type = {
             kind: "array",
             elementType: elementType.kind === "scalar" ? elementType.name : "char",
+            ...(elementType.kind === "scalar" && elementType.integerType ? { elementIntegerType: elementType.integerType } : {}),
             elementValueType: elementType.kind === "scalar" ? undefined : elementType,
             length,
             dimensions: trailingDimensions.length > 0 ? trailingDimensions : undefined,
@@ -2752,6 +2790,7 @@ function makeArrayPointerType(elementType, dimensions) {
     return {
         kind: "arrayPointer",
         elementType: elementType.kind === "scalar" ? elementType.name : "char",
+        ...(elementType.kind === "scalar" && elementType.integerType ? { elementIntegerType: elementType.integerType } : {}),
         ...(nested ? { elementValueType: nested } : {}),
         length,
         ...(elementType.kind === "scalar" && hasQualifiers(elementType.qualifiers) ? { elementQualifiers: elementType.qualifiers } : {}),
@@ -2838,7 +2877,7 @@ function parseAbstractFunctionPointerType(context, text) {
         ...(isVariadicParamsText(trimmed.slice(paramsOpen + 1, -1)) ? { isVariadic: true } : {}),
     };
     for (let index = 1; index < pointerMatch[1].length; index += 1) {
-        type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type) };
+        type = { kind: "pointer", pointee: sourceTypeToPointerPointee(type), ...integerPointeeMetadata(type) };
     }
     return type;
 }
@@ -2858,8 +2897,9 @@ function parseFunctionPointerParamTypes(context, paramsText) {
         entries.pop();
     }
     return entries.map(({ text }) => {
-        const declarator = parseTypeDeclarator(context, text);
-        const type = declarator?.type ?? parseAbstractFunctionPointerType(context, text) ?? parseTypeText(context, text);
+        // A complete abstract type such as "unsigned short" must be recognized
+        // before treating its last keyword as a parameter name.
+        const type = parseTypeText(context, text) ?? parseAbstractFunctionPointerType(context, text) ?? parseTypeDeclarator(context, text)?.type;
         if (!type || type.kind === "array" || type.kind === "void") {
             throw new Error(`Unsupported function-pointer parameter '${text.trim()}'.`);
         }
@@ -3347,10 +3387,12 @@ function parseSimpleStatementCore(context, statementText, functionName, offset) 
             },
         };
     }
-    const arrayCompoundAssignMatch = /^([A-Za-z_]\w*)\s*\[(.+)\]\s*(<<=|>>=|\+=|-=|\*=|\/=|%=|&=|\^=|\|=)\s*(.+)$/.exec(trimmed);
+    // Match only the top-level target. A greedy whole-statement regex can
+    // consume the RHS in `out[0] = (rows[0][0] += 2)` as part of the index.
+    const arrayCompoundAssignMatch = memberExprCompoundAssign && /^([A-Za-z_]\w*)\s*\[(.+)\]$/.exec(memberExprCompoundAssign.leftText.trim());
     if (arrayCompoundAssignMatch) {
         const index = parseExpression(context, arrayCompoundAssignMatch[2], functionName, offset + statementText.indexOf(arrayCompoundAssignMatch[2]));
-        const rhs = parseExpression(context, arrayCompoundAssignMatch[4], functionName, offset + statementText.indexOf(arrayCompoundAssignMatch[4]));
+        const rhs = parseExpression(context, memberExprCompoundAssign.rightText, functionName, offset + memberExprCompoundAssign.index + memberExprCompoundAssign.op.length);
         return {
             kind: "arrayAssign",
             name: arrayCompoundAssignMatch[1],
@@ -3358,7 +3400,7 @@ function parseSimpleStatementCore(context, statementText, functionName, offset) 
             expr: {
                 kind: "binary",
                 left: { kind: "arrayIndex", name: arrayCompoundAssignMatch[1], index },
-                op: compoundAssignOpToBinaryOp(arrayCompoundAssignMatch[3]),
+                op: compoundAssignOpToBinaryOp(memberExprCompoundAssign.op),
                 right: rhs,
             },
         };
@@ -3765,7 +3807,8 @@ function parseForHeader(context, headerText, functionName, offset) {
 }
 function parseForInitializer(context, initText, functionName, offset) {
     const isStaticLocal = /^\s*static\b/.test(initText);
-    const declaration = parseDeclaration(context, initText);
+    const isRegisterLocal = /^\s*register\b/.test(initText);
+    const declaration = parseDeclaration(context, initText.replace(/^\s*(?:auto|register)\b/, ''));
     if (declaration) {
         if (declaration.type.kind === "array" && declaration.type.length === undefined) {
             if (!declaration.initializer) {
@@ -3802,6 +3845,7 @@ function parseForInitializer(context, initText, functionName, offset) {
                 kind: "localDecl",
                 name: sizedDeclaration.name,
                 type: { ...declaration.type, length: sizedDeclaration.length },
+                ...(isRegisterLocal ? { isRegister: true } : {}),
                 initializer: undefined,
                 initStatements,
             };
@@ -3811,6 +3855,7 @@ function parseForInitializer(context, initText, functionName, offset) {
             name: declaration.name,
             type: declarationToSourceType(declaration),
             ...(isStaticLocal ? { isStatic: true } : {}),
+            ...(isRegisterLocal ? { isRegister: true } : {}),
             initializer: declaration.initializer
                 ? parseTypedInitializer(context, declaration.type, declaration.initializer, functionName, offset + initText.indexOf(declaration.initializer))
                 : undefined,
@@ -4575,7 +4620,7 @@ function parseArrayAccess(text) {
 function parseArrayPointerElementAccess(text) {
     const trimmed = text.trim();
     const dereferenceMatch = /^\(\s*\*\s*(.+)\s*\)\s*\[(.+)\]$/.exec(trimmed);
-    if (dereferenceMatch) {
+    if (dereferenceMatch && !/[\[\]]/.test(dereferenceMatch[1]) && !/[\[\]]/.test(dereferenceMatch[2])) {
         return { pointerText: dereferenceMatch[1].trim(), indexText: dereferenceMatch[2].trim() };
     }
     const firstSubscript = trimmed.indexOf("[");
@@ -4594,6 +4639,7 @@ function parseArrayPointerElementAccess(text) {
     if (parenthesizedDoubleIndexMatch) {
         return {
             pointerText: `(${parenthesizedDoubleIndexMatch[1].trim()}) + (${parenthesizedDoubleIndexMatch[2].trim()})`,
+            isIndexAddress: true,
             indexText: parenthesizedDoubleIndexMatch[3].trim(),
         };
     }
@@ -4608,6 +4654,7 @@ function parseArrayPointerElementAccess(text) {
     if (doubleIndexMatch) {
         return {
             pointerText: `${doubleIndexMatch[1]} + (${doubleIndexMatch[2].trim()})`,
+            isIndexAddress: true,
             indexText: doubleIndexMatch[3].trim(),
         };
     }
@@ -4621,6 +4668,7 @@ function parseArrayPointerElementAccess(text) {
     }
     return {
         pointerText: `(${producerDoubleIndexMatch[1].trim()}) + (${producerDoubleIndexMatch[2].trim()})`,
+        isIndexAddress: true,
         indexText: producerDoubleIndexMatch[3].trim(),
     };
 }

@@ -21,7 +21,8 @@ Small-C/SDCC object互換、ISR/nakedはこの作業で対応済みとはしな�
 ## L1 contract
 
 full profileのstdlib.hに標準形のqsort/bsearchを提供する。liteには提供しない。
-size_tは現行のsigned int aliasで、count/widthは0..32767、総byte数は32767以下の有効なobjectを前提とする。
+size_tはlegacy16ではsigned int alias、c89-16ではunsigned int。count/widthは0..32767、総byte数は32767以下の有効なobjectを使う。
+実装は上限と積を検査し、上限超過はqsortが処理せず戻り、bsearchがNULLを返す。
 これらのobject/size条件は呼出し側の前提であり、runtimeが範囲外入力を検証するAPIではない。
 count=0ではcomparatorとbaseを参照しない。width=0はno-op / NULLとする拡張。
 nonemptyでは有効なbase、key、comparatorが必要。comparatorは負/0/正を返し、total orderを定める。

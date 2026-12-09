@@ -29,7 +29,7 @@ runtime を選択した C build には、platform define と `MZ80_RUNTIME_LITE`
 
 bundled include directory は TS compiler と external Z80SCC compiler の両方へ渡される。
 利用可能な header は `<stdio.h>`、`<string.h>`、`<ctype.h>`、`<stddef.h>`、`<stdlib.h>`、
-`<assert.h>`、`<stdarg.h>`、`<mz80.h>` である。`size_t` は current 16-bit `int` ABI の alias、`NULL` は `0` である。TS compiler
+`<assert.h>`、`<stdarg.h>`、`<mz80.h>` である。`size_t` は legacy16 では `int` alias、c89-16 では `unsigned int`、`NULL` は `0` である。TS compiler
 の preprocessor は quoted/angle include、object-like define、`ifdef`、`ifndef`、
 `if defined(NAME)`、`else`、`endif` を受け付ける。function-like macro は bundled `<assert.h>` の
 `assert(expression)` だけを例外的に展開する。任意の function-like macro、未解決 include、任意の
@@ -169,7 +169,7 @@ subset である。`full` profile の public surface と、意図的に未対応
 | --- | --- | --- |
 | `<assert.h>` | `assert` | assertion text/source location は出力しない。|
 | `<ctype.h>` | ASCII classification 全12関数と `tolower` / `toupper` | locale / multibyte は持たない。|
-| `<stddef.h>` | `size_t`、`NULL` | `size_t` は 16-bit `int` alias。|
+| `<stddef.h>` | `size_t`、`NULL` | legacy16 の `size_t` は `int` alias、c89-16 は `unsigned int`。|
 | `<stdarg.h>` | `va_list`、`va_start`、`va_arg`、`va_end` | TS SCC internal ABI 専用。aggregate variadic argument と external ABI は未対応。|
 | `<stdio.h>` | `getchar`、`putchar`、`puts`、限定 `printf` / `sprintf` | stream / file I/O、scanf family、width/precision/float format は未対応。|
 | `<stdlib.h>` | `EXIT_*`、`abs`、`atoi`、`exit`、`rand`、`srand`、`malloc`、`free`、`calloc`、`realloc`、`qsort`、`bsearch` | environment/process、long / floating / multibyte conversion は未対応。|
@@ -271,5 +271,8 @@ startup:false や copyData/clearBss/setStack:false は caller/loader が初期�
 ## Search / sort (L1)
 
 full profileにqsort / bsearchを提供する。ts-internalのcomparator callbackが必要で、static-frameは未対応。
-size_tはsigned 16-bit int aliasで、count / width / 総byte数は32767以下。heap・共有workspaceは使わない。
+size_tはlegacy16ではsigned 16-bit int alias、c89-16ではunsigned int。count / width / 総byte数の実装上限は32767以下。
+上限超過はqsortが処理せず戻り、bsearchがNULLを返す。heap・共有workspaceは使わない。
+C1のstring APIはsize_tを使い、32768-byte操作と65535 countの早期停止を検証している。
+heapのarena上限32767 bytesは維持する。詳細は [C1 Slice 3 audit](scc-integer-slice3-audit.md) を参照する。
 詳細と再入・packed要素の検証は [search design](scc-search-design.md) を参照する。

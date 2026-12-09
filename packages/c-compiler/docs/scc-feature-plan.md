@@ -1,6 +1,6 @@
 # SCC Feature Plan
 
-更新日: 2026-12-08
+更新日: 2026-12-10
 
 ## 基準状態
 
@@ -49,7 +49,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | ID | Feature | 状態 | 主な依存 / 判断 |
 | --- | --- | --- | --- |
 | C0 | fixed `char` / `int`、pointer、aggregate、fixed array、function pointer、preprocessor subset | 完了 | 現行 C Subset の正本 |
-| C1 | 完全な signedness / integer conversion rule | 進行中: 完了slice 0% | [C1 design](scc-integer-design.md)。hostの型・変換・演算基盤を実装。compiler接続と4 sliceの実行出口は未完了 |
+| C1 | 完全な signedness / integer conversion rule | 完了: 100%（4/4 slice） | [C1 design](scc-integer-design.md)。Slice 1の型・設定・搬送、Slice 2の整数演算・promotion/UAC・変換・一度評価を両ABIで検証済み。[演算監査](scc-integer-slice2-audit.md)。Slice 3のfloat・size_t・variadic・library連携も完了。[連携監査](scc-integer-slice3-audit.md)。Slice 4のCP/M/raw・MSX RAM/ROM・numeric全8選択・配布総合検証も完了。[platform監査](scc-integer-slice4-audit.md) |
 | C2 | `long` / `unsigned long` | 候補 | 32-bit arithmetic helper、layout、format、ABI が必要 |
 | C3 | IEEE binary32 `float` | 完了: 100% | F1 Slice 1/2/3/4完了。optional型・演算・比較・整数変換・文字列変換、両TS ABI |
 | C4 | `double` | 保留 | binary32 の code size / ABI 実績後に別判断 |
@@ -133,7 +133,7 @@ Slice 1/2/3の型・搬送・設定・四則演算・比較・整数変換・文
 Slice 4のraw/MSX RAM・ROM、startup、配布・全体回帰を完了した。
 A6/L1はその後の共通3 sliceとして実装した。caller-clobbered契約、qsort/bsearch、CP/M/rawのcallback・再入・packed要素と配布consumerを検証した。
 C1の詳細設計を採用した。型・搬送・設定、演算・変換、float/library/ABI、platform/配布の4 sliceで進める。
-実装進捗は0/4（0%）で、設計を実装済みには数えない。A4等は後続候補とする。
+Slice 1の型・storage、Slice 2の演算・変換、Slice 3のfloat/library/ABI、Slice 4のplatform・numeric選択・配布総合検証を完了し、C1は4/4（100%）。既定legacy16と対象外を維持する。A4等は後続候補とする。
 
 ## R0 — Runtime のリポジトリ再編成
 

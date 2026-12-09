@@ -5,6 +5,10 @@
 ## Current references
 
 - [scc-integer-design.md](scc-integer-design.md): C1 opt-in整数モデル、signedness/変換/literal、ABI・library境界と4 delivery slice
+- [scc-integer-slice1-audit.md](scc-integer-slice1-audit.md): Slice 1の完了判定、全7整数型のstorage/consumer監査と実行根拠
+- [scc-integer-slice3-audit.md](scc-integer-slice3-audit.md): Slice 3のfloat・size_t・variadic・標準ライブラリ連携と両ABIの実行根拠
+- [scc-integer-slice4-audit.md](scc-integer-slice4-audit.md): CP/M/raw・MSX RAM/ROM、numeric全選択、縮小配布・実測・総合回帰
+- [scc-integer-slice2-audit.md](scc-integer-slice2-audit.md): Slice 2の演算・promotion/UAC・型変換・一度評価と両ABIの実行根拠
 
 - [scc-search-design.md](scc-search-design.md): A6 register contract、L1 qsort/bsearch、callback・size境界と検証
 

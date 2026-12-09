@@ -28,7 +28,7 @@ compile・archive link・CP/M 実行して保証する。
 - 一つの arena、一つの実行 context を対象とする。ISR、並行呼出し、allocator 内への再入は禁止。
 - 初回は C API による初期化。CLI に絶対 address を指定する機能や linker による自動 arena 配置は後続。
 - heap 初期化は live allocation のない状態でのみ実行する。再初期化は全 allocation を無効化する。
-- 現行 C Subset の size_t は int alias。request/arena size は正の値かつ最大 32767 bytes。
+- size_t は legacy16 では int alias、c89-16 では unsigned int。request/arena size の実装容量は正の値かつ最大 32767 bytes。
   内部計算は overflow を検査し、address 計算は unsigned 16-bit の扱いで検証する。
 - main entry 前に初期化したという仮定を置かない。未初期化時の allocation は NULL。
   管理状態は BSS の初期値だけに依存せず、実行可能な初期値を持つ DATA に置く。

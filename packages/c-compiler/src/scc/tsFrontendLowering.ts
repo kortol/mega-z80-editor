@@ -36,16 +36,28 @@ import {
   lowerFunctionIR,
 } from "./tsProgram";
 import { NumericFeature, NUMERIC_PROVIDERS, requireNumericFeatures } from "./runtimeFeatures";
+import {integerArrayElementType,resolveIntegerStaticAddress} from './integerStaticAddress';
+import {FULL_RUNTIME_LIBRARY_MODULES} from './runtimeLibrary';
+import {integerHelperCode} from './integerHelpers';
 
 export function lowerSourceProgram(program: BoundProgram, moduleName: string, sourceText: string, file?: string, abi: TsAbiProfile = "ts-internal", features: NumericFeature[] = []): ProgramSpec {
+  if(program.integerModel==='c89-16')materializeIntegerStaticStrings(program);
   versionFloatFunctions(program);
   if (abi === "ts-static-frame") validateStaticFrameProgram(program, features);
   const definedFunctions = new Set(program.functions.map((fn) => fn.name));
   const externs = new Set<string>();
-  const state: LoweringState = { nextStringId: 0, data: [], bss: [], abi };
+  const state: LoweringState = { nextStringId: 0, data: [], bss: [], abi, integerHelpers:new Set() };
   const globalsByName = new Map(program.globals.map((global) => [global.name, global]));
+  const staticReferences=new Set<string>();
+  const collectStaticReferences=(value:any):void=>{
+    if(!value||typeof value!=='object')return;
+    if(['ref','addressOf','arrayIndex','memberAccess','memberArrayIndex','compoundAddress'].includes(value.kind))staticReferences.add(value.name);
+    Object.values(value).forEach(collectStaticReferences);
+  };
+  for(const global of program.globals)collectStaticReferences(global.initializer);
   for (const global of program.globals) {
     if (global.isExtern) {
+      if(staticReferences.has(global.name))externs.add(global.name);
       continue;
     }
     const storage = lowerGlobalStorage(global, globalsByName);
@@ -67,11 +79,35 @@ export function lowerSourceProgram(program: BoundProgram, moduleName: string, so
     data: state.data.length > 0 ? state.data : undefined,
     bss: state.bss.length > 0 ? state.bss : undefined,
     functions,
+    ...(state.integerHelpers.size?{privateCode:integerHelperCode(state.integerHelpers)}:{}),
     includeBss: true,
   };
 }
 
+function materializeIntegerStaticStrings(program:BoundProgram):void {
+  const names=new Set(program.globals.map(global=>global.name));let id=0;
+  const visit=(type:any,init:any):void=>{
+    if(!init)return;
+    if(type.kind==='array'){
+      if(init.kind==='list')init.items.forEach((item:any)=>visit(integerArrayElementType(type),item));return;
+    }
+    if(type.kind==='aggregate'){
+      if(init.kind==='list')getAggregateLayoutFields(type).forEach((field,index)=>visit(field.type,init.items[index]));return;
+    }
+    if(type.kind!=='pointer')return;
+    if(init.kind==='list'){visit(type,init.items[0]);return;}
+    const expr=init.expr, literal=expr?.kind==='cast'?expr.expr:expr;
+    if(literal?.kind!=='string')return;
+    let name:string;do{name=`__ts_c1_string_${id++}`;}while(names.has(name));names.add(name);
+    program.globals.push({kind:'global',name,isStatic:true,type:{kind:'array',elementType:'char',elementIntegerType:'char',length:literal.value.length+1},initializer:{kind:'expr',expr:literal}});
+    init.expr={kind:'ref',name};
+  };
+  for(const global of [...program.globals])visit(global.type,global.initializer);
+}
+
 function versionFloatFunctions(program: BoundProgram): void {
+  const definitions=new Set(program.functions.map(fn=>fn.name));
+  const native=new Set(['outchar','putchar','puts','getchar','exit',...FULL_RUNTIME_LIBRARY_MODULES.flatMap(module=>module.exports),...Object.values(NUMERIC_PROVIDERS).flat()]);
   const containsFloat = (type: any, seen = new Set<string>()): boolean => {
     if (!type || typeof type !== "object") return false;
     if (type.kind === "scalar") return type.name === "float";
@@ -84,20 +120,37 @@ function versionFloatFunctions(program: BoundProgram): void {
     if (type.kind === "array") return type.elementType === "float" || containsFloat(type.elementValueType, seen);
     return false;
   };
-  const signature = (fn: any) => containsFloat(fn.returnType) || fn.params?.some((param: any) => containsFloat(param.type ?? param));
-  const renamed = new Map(program.functions.filter(signature).map(fn => [fn.name, `__ts_f32_v1_${fn.name}`]));
+    const containsInteger = (type:any, seen=new Set<string>()):boolean => {
+    if(!type || typeof type!=="object") return false;
+    if([type.integerType,type.pointeeIntegerType,type.elementIntegerType].some(value=>value && value!=="int" && value!=="char")) return true;
+    if(type.kind==="aggregate") {
+      const key=`${type.aggregateKind}:${type.name}`;if(seen.has(key)) return false;seen.add(key);
+      return getAggregateLayoutFields(type).some(field=>containsInteger(field.type,seen));
+    }
+    return Object.values(type).some(value=>containsInteger(value,seen));
+  };
+  const prefix = (fn:any):string => {
+    if(fn.name&&native.has(fn.name)&&!definitions.has(fn.name))return '';
+    const types=[fn.returnType,...(fn.params??[]).map((param:any)=>param.type??param)];
+    const floating=types.some(type=>containsFloat(type));
+    const integer=program.integerModel==="c89-16" && types.some(type=>containsInteger(type));
+    return integer?(floating?"__ts_i16_f32_v1_":"__ts_i16_v1_"):(floating?"__ts_f32_v1_":"");
+  };
+  const signature = (fn:any)=>Boolean(prefix(fn));
+  const versioned = (name:string,fn:any)=>native.has(name)&&!definitions.has(name)?name:/^__ts_(?:static_frame_)?(?:i16_)?(?:f32_)?v1_/.test(name)?name:prefix(fn)+name;
+  const renamed = new Map([...program.functions,...(program.functionDeclarations??[])].filter(signature).map(fn => [fn.name, versioned(fn.name,fn)]));
   for (const global of program.globals) {
     if (global.type.kind === "functionPointer" && signature(global.type) && global.initializer?.kind === "expr") {
       const expr = global.initializer.expr;
-      if ((expr.kind === "ref" || expr.kind === "addressOf") && !expr.name.startsWith("__ts_f32_v1_")) expr.name = `__ts_f32_v1_${expr.name}`;
+      if ((expr.kind === "ref" || expr.kind === "addressOf") && !expr.name.startsWith("__ts_f32_v1_")) expr.name = versioned(expr.name,global.type);
     }
   }
   const seen = new Set<object>();
   const visit = (node: any): void => {
     if (!node || typeof node !== "object" || seen.has(node)) return;
     seen.add(node);
-    if ((node.kind === "boundFunction" || node.kind === "function") && signature(node) && !node.name.startsWith("__ts_f32_v1_")) node.name = renamed.get(node.name) ?? `__ts_f32_v1_${node.name}`;
-    if (node.kind === "functionAddress" && signature(node.type)) node.name = renamed.get(node.name) ?? `__ts_f32_v1_${node.name}`;
+    if ((node.kind === "boundFunction" || node.kind === "function") && signature(node) && !node.name.startsWith("__ts_f32_v1_")) node.name = renamed.get(node.name) ?? versioned(node.name,node.kind === "functionAddress" ? node.type : node);
+    if (node.kind === "functionAddress" && signature(node.type)) node.name = renamed.get(node.name) ?? versioned(node.name,node.kind === "functionAddress" ? node.type : node);
     if ((node.kind === "ref" || node.kind === "addressOf") && renamed.has(node.name)) node.name = renamed.get(node.name);
     for (const value of Object.values(node)) if (Array.isArray(value)) value.forEach(visit); else visit(value);
   };
@@ -105,7 +158,15 @@ function versionFloatFunctions(program: BoundProgram): void {
 }
 
 function validateStaticFrameProgram(program: BoundProgram, features: NumericFeature[]): void {
-  const bridge = new Set(["outchar", "putchar", "puts", "getchar", "exit", "mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug"]);
+  const bridge = new Set([
+    "outchar", "putchar", "puts", "getchar", "exit",
+    "strlen", "memcmp", "memcpy", "memmove", "memset", "strcmp", "strcoll", "strxfrm",
+    "strcat", "strncat", "strcpy", "strncpy", "strchr", "strrchr", "strncmp", "strpbrk",
+    "strspn", "strcspn", "strstr", "strtok", "abs", "atoi", "rand", "srand", "__mz80_assert",
+    "isalnum", "isalpha", "iscntrl", "isdigit", "isgraph", "islower", "isprint", "ispunct",
+    "isspace", "isupper", "isxdigit", "tolower", "toupper",
+    "mz80_heap_init", "malloc", "free", "calloc", "realloc", "mz80_heap_check", "mz80_heap_set_debug",
+  ]);
   const functions = new Map(program.functions.map((fn) => [fn.name, fn]));
   for (const feature of requireNumericFeatures(features)) for (const symbol of NUMERIC_PROVIDERS[feature]) bridge.add(symbol);
   const edges = new Map<string, Set<string>>();
@@ -151,6 +212,7 @@ function validateStaticFrameProgram(program: BoundProgram, features: NumericFeat
 }
 
 type LoweringState = {
+  integerHelpers:Set<string>;
   abi: TsAbiProfile;
   nextStringId: number;
   data: DataSpec[];
@@ -612,6 +674,7 @@ function lowerGlobalWordInitializer(initializer?: SourceInitializer, globalsByNa
   if (initializer.kind === "expr") {
     const constant = evaluateFloatConstant(initializer.expr);
     if (constant) return `${constantIntValue(constant)}`;
+    if(initializer.expr.kind==='cast'&&initializer.expr.type.kind==='pointer'&&initializer.expr.expr.kind==='const')return `${initializer.expr.expr.value}`;
     if (initializer.expr.kind === "compoundAddress") return `${initializer.expr.name}+0`;
     if (initializer.expr.kind === "addressOfExpr" && initializer.expr.expr.kind === "deref" && initializer.expr.expr.expr.kind === "compoundAddress") return `${initializer.expr.expr.expr.name}+0`;
     if (initializer.expr.kind === "const") {
@@ -620,8 +683,11 @@ function lowerGlobalWordInitializer(initializer?: SourceInitializer, globalsByNa
     if (initializer.expr.kind === "addressOf") {
       return `${initializer.expr.name}+0`;
     }
-    if (initializer.expr.kind === "addressOfExpr") {
-      const address = resolveStaticGlobalFieldAddress(initializer.expr.expr, globalsByName);
+    if (initializer.expr.kind === "ref" && globalsByName?.get(initializer.expr.name)?.type.kind === "array") {
+      return `${initializer.expr.name}+0`;
+    }
+    if (globalsByName) {
+      const address = resolveIntegerStaticAddress(initializer.expr, globalsByName, getAggregateFieldOffset, getAggregateLayoutSize);
       if (address) {
         return `${address.name}+${address.offset}`;
       }
@@ -638,32 +704,6 @@ function lowerGlobalFunctionPointerInitializer(initializer?: SourceInitializer, 
     return `${initializer.expr.name}+0`;
   }
   return lowerGlobalWordInitializer(initializer, globalsByName);
-}
-
-function resolveStaticGlobalFieldAddress(
-  expr: SourceExpr,
-  globalsByName: ReadonlyMap<string, BoundGlobalSymbol> | undefined,
-): { name: string; offset: number; type: SourceType } | null {
-  if (!globalsByName) {
-    return null;
-  }
-  if (expr.kind === "memberAccess") {
-    const global = globalsByName.get(expr.name);
-    if (!global || global.type.kind !== "aggregate") {
-      return null;
-    }
-    const field = getAggregateFieldOffset(global.type, expr.field);
-    return field ? { name: global.name, offset: field.offset, type: field.type } : null;
-  }
-  if (expr.kind === "memberExprAccess") {
-    const target = resolveStaticGlobalFieldAddress(expr.target, globalsByName);
-    if (!target || target.type.kind !== "aggregate") {
-      return null;
-    }
-    const field = getAggregateFieldOffset(target.type, expr.field);
-    return field ? { name: target.name, offset: target.offset + field.offset, type: field.type } : null;
-  }
-  return null;
 }
 
 function getAggregateFieldOffset(
@@ -1774,8 +1814,17 @@ function lowerExpr(...args: Parameters<typeof lowerScalarExpr>): ExprIR {
   };
   if (expr.kind === "floatCompare") return call("compare", [snapshot(expr.left), snapshot(expr.right), { kind: "const", value: ["==", "!=", "<", "<=", ">", ">="].indexOf(expr.op) }]);
   if (expr.kind === "floatTruth") return call("truth", [snapshot(expr.expr)]);
-  if (expr.kind === "floatConvert" && expr.type.name !== "float") return call("to_int", [snapshot(expr.expr)]);
-  if (!(expr.type.kind === "scalar" && expr.type.name === "float")) return lowerScalarExpr(...args);
+  if (expr.kind === "floatConvert" && expr.type.name !== "float") return call(expr.unsignedInteger?"to_uint":"to_int", [snapshot(expr.expr)]);
+  if (!(expr.type.kind === "scalar" && expr.type.name === "float")) {
+    const lowered=lowerScalarExpr(...args);
+    if(expr.type.kind==="scalar" && expr.type.width===1 && expr.type.integerType) {
+      const masked:ExprIR={kind:"bitwise",op:"&",left:lowered,right:{kind:"const",value:255}};
+      return expr.type.integerType==="signed char"
+        ? {kind:"additive",op:"-",left:{kind:"bitwise",op:"^",left:masked,right:{kind:"const",value:128}},right:{kind:"const",value:128}}
+        : masked;
+    }
+    return lowered;
+  }
   switch (expr.kind) {
     case "floatUpdate": {
       const pointerSlot = allocateTempLocal(functionState, 2);
@@ -1792,7 +1841,7 @@ function lowerExpr(...args: Parameters<typeof lowerScalarExpr>): ExprIR {
     }
     case "floatBinary": return outputCall(({ "+": "add", "-": "sub", "*": "mul", "/": "div" })[expr.op], [snapshot(expr.left), snapshot(expr.right)]);
     case "floatNeg": return outputCall("neg", [snapshot(expr.expr)]);
-    case "floatConvert": return outputCall("from_int", [child(expr.expr)]);
+    case "floatConvert": return outputCall(expr.unsignedInteger?"from_uint":"from_int", [child(expr.expr)]);
     case "floatConst": {
       const label = `.__f32_literal_${state.nextStringId++}`;
       state.data.push({ label, directive: ".db", value: float32Bytes(expr.bits).join(",") });
@@ -1861,6 +1910,31 @@ function lowerScalarExpr(
   file?: string,
 ): ExprIR {
   switch (expr.kind) {
+    case 'integerUpdate': {
+      const pointerSlot=allocateTempLocal(functionState,2),oldSlot=allocateTempLocal(functionState,2);
+      const savedPointer:ExprIR={kind:'ref',scope:'local',slot:pointerSlot,width:2};
+      const old:ExprIR={kind:'ref',scope:'local',slot:oldSlot,width:2};
+      const raw:ExprIR={kind:expr.type.width===1?'derefByte':'derefWord',pointer:savedPointer};
+      const normalize=(value:ExprIR):ExprIR=>{
+        if(expr.type.kind!=='scalar'||expr.type.width!==1)return value;
+        const masked:ExprIR={kind:'bitwise',op:'&',left:value,right:{kind:'const',value:255}};
+        return expr.type.integerType==='signed char'?{kind:'additive',op:'-',left:{kind:'bitwise',op:'^',left:masked,right:{kind:'const',value:128}},right:{kind:'const',value:128}}:masked;
+      };
+      let next:ExprIR;
+      const right=()=>lowerExpr(expr.right,externs,definedFunctions,sourceText,state,functionState,file);
+      if(expr.right.type.kind==='scalar'&&expr.right.type.name==='float'&&expr.type.kind==='scalar'){
+        const floatType={kind:'scalar',name:'float',width:4} as const;
+        const unsigned=expr.type.integerType==='unsigned int'||expr.type.integerType==='unsigned short'||expr.type.integerType==='unsigned char'||expr.type.integerType==='char';
+        const fromUnsigned=expr.type.integerType==='unsigned int'||expr.type.integerType==='unsigned short';
+        const input:BoundExpr={kind:'ref',symbol:{kind:'local',name:'__c1_old',slot:oldSlot,storageBytes:2,type:expr.type},type:expr.type};
+        const operation:BoundExpr={kind:'floatBinary',op:expr.op as '+'|'-'|'*'|'/',left:{kind:'floatConvert',expr:input,type:floatType,unsignedInteger:fromUnsigned},right:expr.right,type:floatType};
+        next=lowerExpr({kind:'floatConvert',expr:operation,type:{kind:'scalar',name:'int',width:2,integerType:unsigned?'unsigned int':'int'},unsignedInteger:unsigned},externs,definedFunctions,sourceText,state,functionState,file);
+      }
+      else if(expr.type.kind==='pointer')next={kind:'pointerAdd',pointer:old,index:expr.op==='-'?{kind:'additive',op:'-',left:{kind:'const',value:0},right:right()}:right(),scale:getPointerPointeeBytes(expr.type.pointee)};
+      else next=lowerIntegerOperation(expr.op,old,right(),expr.operationType==='unsigned int',externs,state);
+      const store:ExprIR={kind:expr.type.width===1?'assignDerefByte':'assignDerefWord',pointer:savedPointer,expr:normalize(next)};
+      return {kind:'comma',left:{kind:'assignLocal',slot:pointerSlot,width:2,expr:lowerExpr(expr.pointer,externs,definedFunctions,sourceText,state,functionState,file)},right:{kind:'comma',left:{kind:'assignLocal',slot:oldSlot,width:2,expr:normalize(raw)},right:expr.mode==='postfix'?{kind:'comma',left:store,right:old}:store}};
+    }
     case "floatUpdate":
     case "floatBinary":
     case "floatCompare":
@@ -2058,12 +2132,18 @@ function lowerScalarExpr(
         index: lowerExpr(expr.index, externs, definedFunctions, sourceText, state, functionState, file),
       };
     case "compare": {
+      if(expr.type.integerType){
+        const name=({ '==':'eq','!=':'ne','<':'lt','<=':'le','>':'gt','>=':'ge'} as const)[expr.op];state.integerHelpers.add(name);
+        const bias=(value:ExprIR):ExprIR=>expr.unsigned?value:{kind:'bitwise',op:'^',left:value,right:{kind:'const',value:32768}};
+        return {kind:'helperBinary',helper:`.__ts_i16_${name}`,left:bias(lowerExpr(expr.left,externs,definedFunctions,sourceText,state,functionState,file)),right:bias(lowerExpr(expr.right,externs,definedFunctions,sourceText,state,functionState,file))};
+      }
       const helper = compareOpToHelper(expr.op);
       externs.add(helper);
+      const bias=(value:ExprIR):ExprIR=>expr.unsigned?{kind:'bitwise',op:'^',left:value,right:{kind:'const',value:32768}}:value;
       return {
         kind: "compare",
-        left: lowerExpr(expr.left, externs, definedFunctions, sourceText, state, functionState, file),
-        right: lowerExpr(expr.right, externs, definedFunctions, sourceText, state, functionState, file),
+        left: bias(lowerExpr(expr.left, externs, definedFunctions, sourceText, state, functionState, file)),
+        right: bias(lowerExpr(expr.right, externs, definedFunctions, sourceText, state, functionState, file)),
         helper,
       };
     }
@@ -2082,6 +2162,7 @@ function lowerScalarExpr(
         op: expr.op,
       };
     case "shift": {
+      if(expr.type.integerType)return lowerIntegerOperation(expr.op,lowerExpr(expr.left,externs,definedFunctions,sourceText,state,functionState,file),lowerExpr(expr.right,externs,definedFunctions,sourceText,state,functionState,file),!!expr.unsigned,externs,state);
       const helper = expr.op === "<<" ? ".asl" : ".asr";
       externs.add(helper);
       return {
@@ -2245,6 +2326,7 @@ function lowerScalarExpr(
         op: expr.op,
       };
     case "multiplicative":
+      if(expr.type.integerType)return lowerIntegerOperation(expr.op,lowerExpr(expr.left,externs,definedFunctions,sourceText,state,functionState,file),lowerExpr(expr.right,externs,definedFunctions,sourceText,state,functionState,file),!!expr.unsigned,externs,state);
       if (expr.op === "*") {
         externs.add(".mul");
         return {
@@ -2264,6 +2346,13 @@ function lowerScalarExpr(
     default:
       return assertNever(expr);
   }
+}
+
+function lowerIntegerOperation(op:string,left:ExprIR,right:ExprIR,unsigned:boolean,externs:Set<string>,state:LoweringState):ExprIR {
+  if(op==='+'||op==='-')return {kind:'additive',op,left,right};
+  if(op==='&'||op==='|'||op==='^')return {kind:'bitwise',op,left,right};
+  const name=op==='/'?(unsigned?'udiv':'sdiv'):op==='%'?(unsigned?'umod':'smod'):op==='>>'?(unsigned?'lshr':'ashr'):op==='<<'?'shl':'mul';state.integerHelpers.add(name);
+  return {kind:'helperBinary',helper:`.__ts_i16_${name}`,left,right};
 }
 
 function getArrayPointerElementBytes(type: Extract<import("./tsFrontendAst").PointerPointee, { kind: "arrayPointer" }>): number {

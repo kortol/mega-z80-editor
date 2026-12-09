@@ -5,6 +5,8 @@ exports.float32Bytes = float32Bytes;
 exports.roundFloat32Ratio = roundFloat32Ratio;
 exports.float32Binary = float32Binary;
 exports.float32FromInt = float32FromInt;
+exports.float32FromUint = float32FromUint;
+exports.float32ToUint = float32ToUint;
 exports.float32ToInt = float32ToInt;
 exports.float32Truth = float32Truth;
 exports.float32Compare = float32Compare;
@@ -124,6 +126,15 @@ function float32Binary(op, left, right) {
     return roundFloat32Ratio((sign ? -1n : 1n) * a.mantissa, b.mantissa, a.scale - b.scale);
 }
 function float32FromInt(value) { return roundFloat32Ratio(BigInt((value << 16) >> 16)); }
+function float32FromUint(value) { return roundFloat32Ratio(BigInt(value & 65535)); }
+function float32ToUint(bits) {
+    const value = decode(bits);
+    if (value.nan || value.infinity)
+        return 65535;
+    const magnitude = value.scale >= 0 ? value.mantissa << BigInt(value.scale) : value.mantissa >> BigInt(-value.scale);
+    const result = value.sign ? -magnitude : magnitude;
+    return result < 0n || result > 65535n ? 65535 : Number(result);
+}
 function float32ToInt(bits) {
     const value = decode(bits);
     if (value.nan || value.infinity)

@@ -1,11 +1,13 @@
 export type ValueWidth = 1 | 2 | 4;
 export type TsAbiProfile = "ts-internal" | "ts-static-frame";
 export function staticFrameEntry(name: string): string {
+  if (name.startsWith("__ts_i16_")) return name.replace("__ts_i16_", "__ts_static_frame_i16_");
   if (name.startsWith("__ts_f32_v1_")) return name.replace("__ts_f32_v1_", "__ts_static_frame_f32_v1_");
   return name === "main" ? name : `__ts_static_frame_v1_${name}`;
 }
 
 export type ProgramSpec = {
+  privateCode?:string[];
   moduleName: string;
   exports?: string[];
   externs?: string[];
@@ -73,7 +75,7 @@ export type ExprSpec =
   | { kind: "conditional"; condition: ExprSpec; thenExpr: ExprSpec; elseExpr: ExprSpec }
   | { kind: "logical"; left: ExprSpec; right: ExprSpec; op: "&&" | "||" }
   | { kind: "bitwise"; left: ExprSpec; right: ExprSpec; op: "&" | "^" | "|" }
-  | { kind: "helperBinary"; left: ExprSpec; right: ExprSpec; helper: ".mul" | ".asl" | ".asr" }
+  | { kind: "helperBinary"; left: ExprSpec; right: ExprSpec; helper: string }
   | { kind: "divmod"; left: ExprSpec; right: ExprSpec; result: "quotient" | "remainder" }
   | { kind: "compare"; left: ExprSpec; right: ExprSpec; helper: string }
   | { kind: "additive"; left: ExprSpec; right: ExprSpec; op: "+" | "-" }
@@ -161,7 +163,7 @@ export type ExprIR =
   | { kind: "conditional"; condition: ExprIR; thenExpr: ExprIR; elseExpr: ExprIR }
   | { kind: "logical"; left: ExprIR; right: ExprIR; op: "&&" | "||" }
   | { kind: "bitwise"; left: ExprIR; right: ExprIR; op: "&" | "^" | "|" }
-  | { kind: "helperBinary"; left: ExprIR; right: ExprIR; helper: ".mul" | ".asl" | ".asr" }
+  | { kind: "helperBinary"; left: ExprIR; right: ExprIR; helper: string }
   | { kind: "divmod"; left: ExprIR; right: ExprIR; result: "quotient" | "remainder" }
   | { kind: "compare"; left: ExprIR; right: ExprIR; helper: string }
   | { kind: "additive"; left: ExprIR; right: ExprIR; op: "+" | "-" }
@@ -275,6 +277,7 @@ export function emitProgram(spec: ProgramSpec): string {
   for (const fn of spec.functions) {
     lines.push(...emitFunction(fn, spec.functions));
   }
+  lines.push(...(spec.privateCode??[]));
   if (spec.data && spec.data.length > 0) {
     lines.push("\t.area\t_DATA");
     for (const item of spec.data) {
@@ -2124,7 +2127,7 @@ function emitBitwiseExpr(left: ExprSpec, right: ExprSpec, op: "&" | "^" | "|", c
   }
 }
 
-function emitHelperBinaryExpr(left: ExprSpec, right: ExprSpec, helper: ".mul" | ".asl" | ".asr", ctx: EmitExprContext): string[] {
+function emitHelperBinaryExpr(left: ExprSpec, right: ExprSpec, helper: string, ctx: EmitExprContext): string[] {
   return [
     ...emitExprToHl(left, ctx),
     "\tpush\thl",

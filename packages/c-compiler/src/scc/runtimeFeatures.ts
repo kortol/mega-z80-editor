@@ -6,7 +6,7 @@ export const NUMERIC_FEATURES: readonly NumericFeature[] = ["fixed", "bcd", "flo
 export const NUMERIC_PROVIDERS: Record<NumericFeature, string[]> = {
   fixed: ["q8", "q16"].flatMap((type) => ["from_int", "to_int", "add", "sub", "mul", "div", "compare", "parse", "format"].map((operation) => `mz80_${type}_v1_${operation}`)),
   bcd: ["from_int", "to_int", "add", "sub", "mul", "div", "compare", "parse", "format"].map((operation) => `mz80_bcd_v1_${operation}`),
-  float: ["add", "sub", "mul", "div", "neg", "from_int", "to_int", "compare", "truth", "parse", "format"].map(operation => `mz80_f32_v1_${operation}`),
+  float: ["add", "sub", "mul", "div", "neg", "from_int", "to_int", "from_uint", "to_uint", "compare", "truth", "parse", "format"].map(operation => `mz80_f32_v1_${operation}`),
 };
 
 /** Ordered source manifest: optional files are read only for selected modules. */

@@ -12,10 +12,12 @@ import { emitProgram as emitLoweredProgram } from "./tsProgram";
 import { TsAbiProfile } from "./tsProgram";
 import { validateNumericProviders } from "./runtimeFeatures";
 import { translateSccAsm } from "./translateAsm";
+import type {IntegerModel} from './tsFrontendAst';
 
 export type TsSccCompilerAdapterOptions = {
   fixtureId?: string;
   abi?: TsAbiProfile;
+  integerModel?: IntegerModel;
 };
 
 type ScalarType = "char" | "int";
@@ -176,10 +178,14 @@ type EmitExprContext = {
 export class TsSccCompilerAdapter implements CompilerAdapter {
   private readonly fixtureId?: string;
   private readonly abi: TsAbiProfile;
+  private readonly integerModel:IntegerModel;
 
   constructor(opts: TsSccCompilerAdapterOptions = {}) {
     this.fixtureId = opts.fixtureId;
     this.abi = opts.abi ?? "ts-internal";
+    this.integerModel=opts.integerModel??'legacy16';
+    if(!['legacy16','c89-16'].includes(this.integerModel))throw new Error('Unknown integer model');
+    if(this.fixtureId&&this.integerModel!=='legacy16')throw new Error('C1 integer model requires source mode');
     if (!["ts-internal", "ts-static-frame"].includes(this.abi)) throw new Error("Unknown TS ABI profile");
     if (this.fixtureId && this.abi !== "ts-internal") throw new Error("ts-static-frame requires source mode");
   }
@@ -188,7 +194,7 @@ export class TsSccCompilerAdapter implements CompilerAdapter {
     if (this.fixtureId) {
       return compileFromFixture(logger, opts, this.fixtureId);
     }
-    return compileFromSource(logger, opts, this.abi);
+    return compileFromSource(logger, opts, this.abi,this.integerModel);
   }
   get abiProfile(): TsAbiProfile { return this.abi; }
 }
@@ -248,6 +254,7 @@ function compileFromSource(
   logger: Logger,
   opts: CompilerAdapterCompileOptions,
   abi: TsAbiProfile,
+  integerModel:IntegerModel='legacy16',
 ): CompileSccSourceResult {
   const resolvedInput = path.resolve(opts.inputFile);
   const stageRoot = path.resolve(opts.tempDir);
@@ -259,8 +266,8 @@ function compileFromSource(
   const relFile = opts.outputRelFile ? path.resolve(opts.outputRelFile) : path.join(stageDir, `${stem}.rel`);
 
   const sourceText = fs.readFileSync(resolvedInput, "utf8");
-  const preprocessed = preprocessTsCSource(sourceText, resolvedInput, opts);
-  const parsed = parseProgram(preprocessed.sourceText, resolvedInput, { floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
+  const preprocessed = preprocessTsCSource(sourceText, resolvedInput, {...opts,defines:{...opts.defines,...(integerModel==='c89-16'?{MZ80_INTEGER_C89_16:'1'}:{})}});
+  const parsed = parseProgram(preprocessed.sourceText, resolvedInput, { integerModel,floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
   const usesFloat = (value: unknown): boolean => {
     if (!value || typeof value !== "object") return false;
     const node = value as Record<string, any>;

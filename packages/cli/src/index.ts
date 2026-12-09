@@ -25,6 +25,9 @@ function shouldUseConfig(
 
 function validateConfig(cfg: Mz80Config): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
+  for(const [where,cc] of [['cc',cfg.cc] as const,...Object.entries(cfg.targets??{}).map(([name,target])=>[`targets.${name}.cc`,target.cc] as const)]) {
+    if(cc?.integerModel!==undefined&&!['legacy16','c89-16'].includes(cc.integerModel))errors.push(`${where}.integerModel must be legacy16 | c89-16`);
+  }
   const as = cfg.as;
   const link = cfg.link;
   for(const [where,item] of [["link",cfg.link],...Object.entries(cfg.targets??{}).map(([name,target])=>[`targets.${name}.link`,target.link])] as const){
@@ -212,6 +215,7 @@ program
   .description("Compile Small-C source into mz80 output")
   .option("--compiler <kind>", "Compiler backend: sccz80 | ts", "sccz80")
   .option("--target-config <path>", "JSON file containing memory layout and startup options")
+  .option("--integer-model <model>", "Integer model: legacy16 | c89-16 (8/16-bit integers, requires TS)")
   .option("--ts-abi <profile>", "TS ABI: internal | static-frame (requires --compiler ts)")
   .option("--runtime <name>", `Bundled runtime to link (${SCC_RUNTIME_NAMES.join(", ")})`)
   .option("--runtime-platform <platform>", "Runtime platform: cpm | msx-bios | raw")
@@ -256,6 +260,7 @@ program
         compiler: opts.compiler,
         targetConfig: opts.targetConfig,
         tsAbi: opts.tsAbi,
+        integerModel: opts.integerModel,
         runtime,
         library: opts.library,
         include: opts.include,

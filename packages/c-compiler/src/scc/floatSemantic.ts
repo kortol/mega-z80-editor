@@ -1,5 +1,8 @@
 import type { BoundExpr, BoundProgram, SemanticType } from "./tsFrontendSemantic";
-import { float32Binary, float32Compare, float32FromInt, float32ToInt, float32Truth } from "./float32";
+import { float32Binary, float32Compare, float32FromInt, float32ToInt, float32Truth, float32FromUint, float32ToUint } from "./float32";
+import {integerArrayDecayType,integerPointerCompatible,integerSignatureKey} from './integerTypeIdentity';
+import {isIntegerNullConstant} from './integerSemantic';
+import {integerNumber,integerValue,integerProperties,promoteInteger} from './integerModel';
 
 const floatType = { kind: "scalar", name: "float", width: 4 } as const;
 const intType = { kind: "scalar", name: "int", width: 2 } as const;
@@ -16,8 +19,19 @@ export function isFloatType(type: unknown): boolean {
 
 /** Resolve scalar floating conversions explicitly before storage-oriented lowering. */
 export function validateFloatTransport(program: BoundProgram): void {
-  const convert = (expr: any, type: unknown): any => {
-    const expected = type as any;
+  const convert = (expr: any, type: unknown, explicit=false): any => {
+    const expected = program.integerModel==='c89-16' && (type as any)?.kind==='array' ? integerArrayDecayType(type) : type as any;
+    if(program.integerModel==='c89-16' && !explicit) {
+      if(expr?.kind==='string') {
+        if(expected?.kind!=='pointer'||!integerPointerCompatible(expected,{kind:'pointer',pointee:'char',pointeeIntegerType:'char'}))throw new Error('C1 incompatible string pointer conversion');
+        return expr;
+      }
+      if(expected?.kind==='scalar'&&(expr?.type?.kind==='pointer'||expr?.type?.kind==='functionPointer'))throw new Error('C1 pointer-to-integer conversion requires explicit cast');
+      if((expected?.kind==='pointer' && expr?.type?.kind==='functionPointer')||(expected?.kind==='functionPointer' && expr?.type?.kind==='pointer'))throw new Error('C1 incompatible object/function pointer conversion');
+      if((expected?.kind==='pointer'||expected?.kind==='functionPointer') && expr?.type?.kind==='scalar' && !isIntegerNullConstant(expr))throw new Error('C1 pointer conversion requires compatible pointer or null constant');
+      if(expected?.kind==='pointer' && expr?.type?.kind==='pointer' && !integerPointerCompatible(expected,expr.type))throw new Error('C1 incompatible pointer conversion');
+      if(expected?.kind==='functionPointer' && expr?.type?.kind==='functionPointer' && integerSignatureKey(expected)!==integerSignatureKey(expr.type))throw new Error('C1 function-pointer signature mismatch');
+    }
     if (expected?.kind === "functionPointer" && expr?.type?.kind === "functionPointer") {
       const clean = (value: any): any => Array.isArray(value) ? value.map(clean) : value && typeof value === "object" ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== "qualifiers" && key !== "width").map(([key, child]) => [key, clean(child)])) : value;
       const left = JSON.stringify(clean(expected)), right = JSON.stringify(clean(expr.type));
@@ -25,13 +39,16 @@ export function validateFloatTransport(program: BoundProgram): void {
     }
     if (isFloatType(type) && !isFloatType(expr?.type)) {
       if (expr?.type?.kind !== "scalar" || expr.kind === "string") throw new Error("float conversion requires an arithmetic scalar, not a pointer");
-      if (expr.kind === "const") return { kind: "floatConst", bits: float32FromInt(expr.value), type: floatType };
-      return { kind: "floatConvert", expr, type: floatType };
+      const c1=program.integerModel==='c89-16',sourceType=expr.type.integerType??expr.type.name;
+      const unsigned=c1&&promoteInteger(sourceType)==='unsigned int';
+      if (expr.kind === "const") return { kind: "floatConst", bits: unsigned?float32FromUint(expr.value):float32FromInt(c1?Number(integerNumber(integerValue(sourceType,expr.value))):expr.value), type: floatType };
+      return { kind: "floatConvert", expr, type: floatType,...(unsigned?{unsignedInteger:true}:{}) };
     }
     if (!isFloatType(type) && isFloatType(expr?.type)) {
       if (expected?.kind !== "scalar") throw new Error("float conversion requires an arithmetic scalar, not a pointer");
-      if (expr.kind === "floatConst") return { kind: "const", value: expected.name === "char" ? float32ToInt(expr.bits) & 255 : float32ToInt(expr.bits), type: expected };
-      const value = { kind: "floatConvert", expr, type: intType };
+      const c1=program.integerModel==='c89-16',unsigned=c1&&!integerProperties(expected.integerType??expected.name).signed;
+      if (expr.kind === "floatConst") {const value=unsigned?float32ToUint(expr.bits):float32ToInt(expr.bits);return { kind: "const", value:c1?integerValue(expected.integerType??expected.name,value).bits:expected.name==='char'?value&255:value, type: expected };}
+      const value = { kind: "floatConvert", expr, type: c1?{...intType,integerType:unsigned?'unsigned int':'int'}:intType,...(unsigned?{unsignedInteger:true}:{}) };
       return expected.name === "char" ? { kind: "cast", expr: value, type: expected } : value;
     }
     return expr;
@@ -72,8 +89,12 @@ export function validateFloatTransport(program: BoundProgram): void {
       replace(node, { kind: "floatUpdate", pointer: node.pointer, right: node.expr.right, op: node.expr.op, mode: "prefix", type: floatType });
     }
     if (node.kind === "vaArg" && isFloatType(node.type)) throw new Error("va_arg(float) is invalid: float promotes to unsupported double");
+    if(node.kind==='integerUpdate'&&(isFloatType(node.type)||isFloatType(node.right?.type))){
+      if(node.type.kind!=='scalar'||!['+','-','*','/'].includes(node.op))throw new Error('float compound assignment requires arithmetic scalar operands and +, -, *, /');
+      if(isFloatType(node.type)) {node.kind='floatUpdate';node.right=convert(node.right,floatType);}
+    }
     if (node.kind === "return") node.expr = convert(node.expr, returnType);
-    if (["assign", "assignGlobal", "derefAssign", "cast"].includes(node.kind)) node.expr = convert(node.expr, node.local?.type ?? node.global?.type ?? node.type);
+    if (["assign", "assignGlobal", "derefAssign", "cast"].includes(node.kind)) node.expr = convert(node.expr, node.local?.type ?? node.global?.type ?? node.type,node.kind==='cast');
     if (node.kind === "cast" && ((isFloatType(node.type) && node.expr.kind === "floatConst") || (node.type.kind === "scalar" && !isFloatType(node.type) && node.expr.kind === "const"))) replace(node, { ...node.expr, type: node.type });
     if (node.kind === "conditional") {
       const resultType = isFloatType(node.thenExpr.type) ? node.thenExpr.type : node.elseExpr.type;
@@ -84,10 +105,25 @@ export function validateFloatTransport(program: BoundProgram): void {
       node.args = node.args.map((arg: any, index: number) => {
         const type = signature.params?.[index];
         if (!type && isFloatType(arg.type)) throw new Error("float default argument promotion requires unsupported double; use a typed fixed parameter");
+        if(!type&&program.integerModel==='c89-16'&&arg.type?.kind==='scalar'&&!isFloatType(arg.type))return {kind:'cast',expr:arg,type:{kind:'scalar',name:'int',width:2,integerType:promoteInteger(arg.type.integerType??arg.type.name)}};
         return type ? convert(arg, type) : arg;
       });
     }
   };
+  if(program.integerModel==='c89-16') for(const global of program.globals) {
+    if(global.type.kind!=='pointer'&&global.type.kind!=='functionPointer')continue;
+    const expr=global.initializer?.kind==='expr'?global.initializer.expr:undefined;
+    if(!expr || expr.kind==='cast')continue;
+    if(expr.kind==='const'){convert({...expr,type:intType},global.type);continue;}
+    if(expr.kind!=='ref'&&expr.kind!=='addressOf')continue;
+    const fn=program.functions.find(value=>value.name===expr.name)??program.functionDeclarations?.find(value=>value.name===expr.name);
+    if(fn){convert({type:{kind:'functionPointer',returnType:fn.returnType,params:fn.params.map(param=>'type' in param?param.type:param),isVariadic:fn.isVariadic}},global.type);continue;}
+    const symbol=program.globals.find(value=>value.name===expr.name);
+    if(!symbol)continue;
+    const type=symbol.type;
+    if(expr.kind==='ref'&&type.kind==='array')convert({type:integerArrayDecayType(type)},global.type);
+    else if(expr.kind==='addressOf'&&type.kind==='scalar')convert({type:{kind:'pointer',pointee:type.name,pointeeIntegerType:type.integerType,pointeeQualifiers:type.qualifiers}},global.type);
+  }
   for (const fn of program.functions) visit(fn.body, fn.returnType);
 }
 

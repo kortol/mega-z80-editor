@@ -1,6 +1,6 @@
 # TsSccCompiler C Subset Feature Inventory
 
-更新日: 2026-12-03
+更新日: 2026-12-10
 
 ## Purpose
 
@@ -27,7 +27,7 @@ non-scalar array element と2-D aggregate array の実装設計は [scc-ts-array
 ### Supported scalar model
 
 - `char` は 8-bit、`int` は 16-bit。
-- `signed`/`unsigned`、`short` は現行 width へ正規化する構文互換であり、C の完全な signedness/conversion semantics は対象外。
+- 既定の`legacy16`では`signed`/`unsigned`、`short`を現行widthへ正規化する。明示選択の`c89-16`は下記C1拡張で扱う。
 - `void` return、scalar pointer、aggregate pointer、現行 function pointer ABI を対象にする。
 
 ### Explicitly out of scope
@@ -50,6 +50,24 @@ F1全体の進捗は [F1 design](scc-float-design.md) で管理し、このinven
 | F02 | float arithmetic/comparison/runtime integer conversion | S | S | S | S | S | Slice 2。nearest-even、非正規数、特殊値、compound/incdec、deterministic folding。両ABI CP/M |
 | F03 | double / float varargs promotion / `%f` | N | N | N | N | N | 別milestone。float fixed parameterとinteger varargsは対応 |
 | F04 | decimal parse / 9-digit scientific format | - | S | S | S | S | Slice 3。pointer API、nearest-even、エラー時出力不変、両ABI CP/Mの3元連立方程式 |
+
+### Optional C1 integer model
+
+`integerModel: c89-16`（CLI `--integer-model c89-16`、project `cc.integerModel`）では
+plain char / signed char / unsigned char / short / unsigned short / int / unsigned intを区別する。
+plain charはunsigned 8-bit、short/intはsigned/unsigned 16-bit。promotion/UAC、signed byte load、
+unsigned演算、sizeof/size_t、static foldingとruntime変換を接続する。
+numeric feature指定は整数演算の前提ではない。float連携にはoptional floatを選択する。
+
+| id | feature | Parser | Semantic | Lowering/emit | Runtime | status | boundary |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| C101 | canonical 7 integer types, literals, storage, signature | S | S | S | S | S | 全型・全storageの監査はSlice 1。既定legacy16の解釈を維持 |
+| C102 | promotion/UAC, signed/unsigned operations, cast/update | S | S | S | S | S | Slice 2。8/16-bit、整数helperはprivate生成。signed overflowはtarget wrap拡張 |
+| C103 | float, unsigned size_t/sizeof, integer variadic, library | S | S | S | S | S | Slice 3。variadic/callbackはinternalのみ。double/%f、heap/search容量制限を維持 |
+| C104 | CP/M/raw/MSX RAM/ROM, numeric selection, package consumers | S | S | S | S | S | Slice 4。両ABI、lite/full、numeric全8選択。MSXはC-BIOSのprimary slotと32 KiB ROM |
+
+進捗と実行根拠は [C1 design](scc-integer-design.md) と [platform監査](scc-integer-slice4-audit.md) で管理する。
+既定scopeの分母は変更せず、full ISO Cや外部ABI互換の達成率とは扱わない。
 
 ## C Subset Feature Matrix
 

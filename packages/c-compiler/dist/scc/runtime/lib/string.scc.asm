@@ -152,13 +152,11 @@ strcmp:
 	inc	hl
 	jr	.strcmp_loop
 .strcmp_done:
+	; Carry extends unsigned-byte subtraction to a signed 16-bit difference.
 	ld	l,a
-	bit	7,a
-	jr	z,.strcmp_positive
-	ld	h,#255
-	ret
-.strcmp_positive:
 	ld	h,#0
+	ret	nc
+	dec	h
 	ret
 
 ; int strcoll(char *left, char *right).  The bundled runtime only provides
@@ -258,13 +256,11 @@ memcmp:
 .memcmp_equal:
 	xor	a
 .memcmp_done:
+	; Carry extends unsigned-byte subtraction to a signed 16-bit difference.
 	ld	l,a
-	bit	7,a
-	jr	z,.memcmp_positive
-	ld	h,#255
-	ret
-.memcmp_positive:
 	ld	h,#0
+	ret	nc
+	dec	h
 	ret
 
 strcpy:
@@ -434,13 +430,11 @@ strncmp:
 .strncmp_equal:
 	xor	a
 .strncmp_done:
+	; Carry extends unsigned-byte subtraction to a signed 16-bit difference.
 	ld	l,a
-	bit	7,a
-	jr	z,.strncmp_positive
-	ld	h,#255
-	ret
-.strncmp_positive:
 	ld	h,#0
+	ret	nc
+	dec	h
 	ret
 
 ; char *strchr(char *text, int ch)

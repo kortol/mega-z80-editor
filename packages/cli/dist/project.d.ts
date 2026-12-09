@@ -32,6 +32,7 @@ export type Mz80CcOptions = {
     startup?: RuntimeStartupOptions | false;
     compiler?: "sccz80" | "ts";
     tsAbi?: "internal" | "static-frame";
+    integerModel?: "legacy16" | "c89-16";
     runtime?: RuntimeSelection;
     libraries?: string[];
     includeDirs?: string[];

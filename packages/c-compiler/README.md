@@ -30,9 +30,16 @@ const result = compileCSource(createLogger("normal", "example"), {
 
 ## Development
 
+C1は4/4 Slice（100%）を完了しました。固定8/16-bit整数モデルは `new TsSccCompilerAdapter({integerModel: 'c89-16'})`、
+CLIの `--integer-model c89-16`、projectの `cc.integerModel` で選択できます。既定は `legacy16`。
+signed/unsignedの7整数型、promotion/UAC、unsigned size_t、optional floatとの変換に対応します。
+仕様と実行範囲は [C1 design](docs/scc-integer-design.md) と [platform監査](docs/scc-integer-slice4-audit.md) を参照してください。
+
 ```bash
 pnpm --filter @mz80/c-compiler run build
 pnpm --filter @mz80/c-compiler run test
+pnpm --filter @mz80/c-compiler run test:integer-platforms
+pnpm --filter @mz80/c-compiler run test:msx-integer
 ```
 
 ## Runtime

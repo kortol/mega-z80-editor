@@ -18,9 +18,15 @@ const translateAsm_1 = require("./translateAsm");
 class TsSccCompilerAdapter {
     fixtureId;
     abi;
+    integerModel;
     constructor(opts = {}) {
         this.fixtureId = opts.fixtureId;
         this.abi = opts.abi ?? "ts-internal";
+        this.integerModel = opts.integerModel ?? 'legacy16';
+        if (!['legacy16', 'c89-16'].includes(this.integerModel))
+            throw new Error('Unknown integer model');
+        if (this.fixtureId && this.integerModel !== 'legacy16')
+            throw new Error('C1 integer model requires source mode');
         if (!["ts-internal", "ts-static-frame"].includes(this.abi))
             throw new Error("Unknown TS ABI profile");
         if (this.fixtureId && this.abi !== "ts-internal")
@@ -30,7 +36,7 @@ class TsSccCompilerAdapter {
         if (this.fixtureId) {
             return compileFromFixture(logger, opts, this.fixtureId);
         }
-        return compileFromSource(logger, opts, this.abi);
+        return compileFromSource(logger, opts, this.abi, this.integerModel);
     }
     get abiProfile() { return this.abi; }
 }
@@ -73,7 +79,7 @@ function compileFromFixture(logger, opts, fixtureId) {
         stageDir,
     };
 }
-function compileFromSource(logger, opts, abi) {
+function compileFromSource(logger, opts, abi, integerModel = 'legacy16') {
     const resolvedInput = node_path_1.default.resolve(opts.inputFile);
     const stageRoot = node_path_1.default.resolve(opts.tempDir);
     const stem = sanitizeStageStem(node_path_1.default.basename(resolvedInput, node_path_1.default.extname(resolvedInput)).toLowerCase());
@@ -83,8 +89,8 @@ function compileFromSource(logger, opts, abi) {
     const asmFile = node_path_1.default.join(stageDir, `${stem}.asm`);
     const relFile = opts.outputRelFile ? node_path_1.default.resolve(opts.outputRelFile) : node_path_1.default.join(stageDir, `${stem}.rel`);
     const sourceText = node_fs_1.default.readFileSync(resolvedInput, "utf8");
-    const preprocessed = (0, tsPreprocessor_1.preprocessTsCSource)(sourceText, resolvedInput, opts);
-    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput, { floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
+    const preprocessed = (0, tsPreprocessor_1.preprocessTsCSource)(sourceText, resolvedInput, { ...opts, defines: { ...opts.defines, ...(integerModel === 'c89-16' ? { MZ80_INTEGER_C89_16: '1' } : {}) } });
+    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput, { integerModel, floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
     const usesFloat = (value) => {
         if (!value || typeof value !== "object")
             return false;

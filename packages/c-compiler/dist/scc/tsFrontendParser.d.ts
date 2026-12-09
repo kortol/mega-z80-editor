@@ -1,5 +1,7 @@
+import type { IntegerModel } from "./tsFrontendAst";
 import { AdditiveOp, BitwiseOp, CompareOp, LogicalOp, MultiplicativeOp, ShiftOp, SourceExpr, SourceGlobalDecl, SourceLocalDecl, SourceProgram, SourceType } from "./tsFrontendAst";
 type ParseContext = {
+    integerModel?: IntegerModel;
     floatEnabled?: boolean;
     file?: string;
     normalized: string;
@@ -21,6 +23,7 @@ type ParseContext = {
 };
 export declare function parseProgram(sourceText: string, file?: string, options?: {
     floatEnabled?: boolean;
+    integerModel?: IntegerModel;
 }): SourceProgram;
 export declare function stripLineComments(sourceText: string): string;
 export declare function parseExpression(...args: Parameters<typeof parseExpressionCore>): SourceExpr;

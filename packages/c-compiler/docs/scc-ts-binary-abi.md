@@ -1,6 +1,6 @@
 # TsSccCompiler Binary ABI and Stack Frame
 
-更新日: 2026-12-08
+更新日: 2026-12-10
 
 ## Status and Scope
 
@@ -108,6 +108,23 @@ local / argument は BSS frame、return は HL、runtime bridge は既存 stack 
 Small-C proof obligations are: 8/16-bit return register, argument push order and byte widening, caller/callee cleanup, pointer/function-pointer call, and aggregate convention where the selected Small-C implementation supports it.
 
 ## Register Contract
+
+C1の搬送経路は新しい整数型をsignatureに含む関数を `__ts_i16_v1_`、static-frameでは
+`__ts_static_frame_i16_v1_` で識別する。float値渡しとの合成prefixもlink検査で区別する。
+APIのintegerModel、CLIの--integer-model、projectのcc.integerModelでc89-16を選択できる。
+8/16-bit整数演算を含むopt-in設定である。演算helperは必要時だけREL内へprivate生成し、両ABIでDE/HL operand・IX/IY/SP保存の契約を使う。
+既知runtime providerは元のsymbol名を維持し、
+同一TUの利用者定義は通常通りversion化する。
+C1は4/4 Sliceを完了し、raw/MSX・numeric選択・配布の検証根拠は [platform監査](scc-integer-slice4-audit.md) を参照する。
+prototype・pointer互換性と検証範囲は [C1 design](scc-integer-design.md) を参照する。
+Slice 1の静的address・storage・別TU/private symbolの実行根拠は [監査表](scc-integer-slice1-audit.md) にまとめる。
+Slice 2のsigned/unsigned演算・変換・helper契約は [演算監査](scc-integer-slice2-audit.md) を参照する。
+Slice 3のfloat・size_t・variadic・library契約は [連携監査](scc-integer-slice3-audit.md) を参照する。
+`c89-16`ではuint16/float変換にprivate `mz80_f32_v1_from_uint` / `mz80_f32_v1_to_uint`を使う。
+numeric runtimeはlegacy16でbootstrapし、helperの整数wordは16-bitのbit値として受け渡す。
+internal variadicは2-byte slotを維持し、char系・shortはint、unsigned shortはunsigned intへ昇格する。
+非昇格型でのva_argは診断する。floatの既定昇格先double、およびstatic-frameのvariadicは未対応。
+static-frameの固定引数native bridgeはstring・ctype・stdlib・heapを扱う。callbackを要するqsort/bsearchは対象外。
 
 | register | current use | contractual status |
 | --- | --- | --- |

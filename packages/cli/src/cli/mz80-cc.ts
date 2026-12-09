@@ -14,6 +14,7 @@ export type Mz80CcCliOptions = {
   startup?: RuntimeStartupOptions | false;
   compiler?: Mz80CcCompilerKind;
   tsAbi?: "internal" | "static-frame";
+  integerModel?: "legacy16" | "c89-16";
   runtime?: RuntimeSelection;
   library?: string[];
   include?: string[];
@@ -48,11 +49,12 @@ export function compileSccProgramFromCli(
   if(!targetConfig||typeof targetConfig!=="object"||Array.isArray(targetConfig)||Object.keys(targetConfig).some(key=>!["memory","startup"].includes(key)))throw new Error("target config must contain only memory and startup");
   const memory=opts.memory??targetConfig.memory;
   const defaultCom = /\.com$/i.test(resolvedOutput);
+  if(opts.integerModel && opts.compiler!=="ts")throw new Error("integerModel requires compiler: ts");
   if (opts.tsAbi && opts.compiler !== "ts") throw new Error("tsAbi requires compiler: ts");
   if (typeof opts.runtime === "object" && opts.runtime.features?.length && opts.compiler !== "ts") throw new Error("Numeric runtime features require compiler: ts");
   if (opts.tsAbi && !["internal", "static-frame"].includes(opts.tsAbi)) throw new Error("Unknown TS ABI");
   const compilerAdapter = opts.compiler === "ts"
-    ? new TsSccCompilerAdapter({ abi: opts.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
+    ? new TsSccCompilerAdapter({ integerModel:opts.integerModel, abi: opts.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
     : new ExternalSccCompilerAdapter({
       dcppPath: opts.dcpp,
       sccz80Path: opts.sccz80,

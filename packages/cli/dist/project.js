@@ -95,6 +95,8 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
         throw new Error("Unknown C compiler");
     if (typeof target.runtime?.name === "object" && target.runtime.name.features?.length && target.cc?.compiler !== "ts")
         throw new Error("Numeric runtime features require compiler: ts");
+    if (target.cc?.integerModel && target.cc.compiler !== "ts")
+        throw new Error("integerModel requires compiler: ts");
     if (target.cc?.tsAbi && target.cc.compiler !== "ts")
         throw new Error("tsAbi requires compiler: ts");
     if (target.cc?.tsAbi && !["internal", "static-frame"].includes(target.cc.tsAbi))
@@ -103,7 +105,7 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
         throw new Error("ts-static-frame requires exactly one C translation unit");
     }
     const compilerAdapter = target.cc?.compiler === "ts"
-        ? new c_compiler_2.TsSccCompilerAdapter({ abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
+        ? new c_compiler_2.TsSccCompilerAdapter({ integerModel: target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
         : new c_compiler_2.ExternalSccCompilerAdapter({
             dcppPath: target.cc?.dcpp,
             sccz80Path: target.cc?.sccz80,

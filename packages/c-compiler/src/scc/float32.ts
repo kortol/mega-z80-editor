@@ -83,6 +83,13 @@ export function float32Binary(op: "+" | "-" | "*" | "/", left: number, right: nu
 }
 
 export function float32FromInt(value: number): number { return roundFloat32Ratio(BigInt((value << 16) >> 16)); }
+export function float32FromUint(value:number):number {return roundFloat32Ratio(BigInt(value&65535));}
+export function float32ToUint(bits:number):number {
+  const value=decode(bits);if(value.nan||value.infinity)return 65535;
+  const magnitude=value.scale>=0?value.mantissa<<BigInt(value.scale):value.mantissa>>BigInt(-value.scale);
+  const result=value.sign?-magnitude:magnitude;
+  return result<0n||result>65535n?65535:Number(result);
+}
 export function float32ToInt(bits: number): number {
   const value = decode(bits);
   if (value.nan || value.infinity) return -32768;

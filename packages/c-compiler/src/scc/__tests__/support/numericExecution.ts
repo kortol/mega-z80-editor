@@ -8,7 +8,7 @@ import { TsSccCompilerAdapter } from "../../tsCompilerAdapter";
 import { BundledRuntimeSpec, getBundledRuntimeDefines, getBundledRuntimeIncludeDirs, getBundledSccRuntime } from "../../runtime";
 import { translateSccAsm } from "../../translateAsm";
 export type NumericAbi="ts-internal"|"ts-static-frame";
-export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRuntimeSpec,sourceRuntime=false,extraAssembly?:string){
+export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRuntimeSpec,sourceRuntime=false,extraAssembly?:string,integerModel:'legacy16'|'c89-16'='legacy16'){
   const directory=fs.mkdtempSync(path.join(os.tmpdir(),'mz80-numeric-execution-'));
   try{
     const inputFile=path.join(directory,'probe.c'),outputFile=path.join(directory,'probe.com');
@@ -28,12 +28,12 @@ export function executeNumeric(source:string,abi:NumericAbi,runtime:BundledRunti
     ].join('\n')));
     if(sourceRuntime){
       const object=assembleSource('runtime',getBundledSccRuntime(runtime));
-      const compiled=new TsSccCompilerAdapter({abi}).compileToRel(createLogger('quiet'),{
+      const compiled=new TsSccCompilerAdapter({abi,integerModel}).compileToRel(createLogger('quiet'),{
         inputFile,tempDir:directory,bundledIncludeDirs:getBundledRuntimeIncludeDirs(runtime),
         defines:getBundledRuntimeDefines(runtime),runtimeFeatures:runtime.features,
       });
       link([object,compiled.relFile,...libraries],outputFile,{com:true,orgText:'100H',map:true});
-    } else compileSccProgram(createLogger('quiet'),{inputFile,outputFile,tempDir:directory,keepTemps:true,runtime,libraries,com:true,map:true},{compilerAdapter:new TsSccCompilerAdapter({abi})});
+    } else compileSccProgram(createLogger('quiet'),{inputFile,outputFile,tempDir:directory,keepTemps:true,runtime,libraries,com:true,map:true},{compilerAdapter:new TsSccCompilerAdapter({abi,integerModel})});
     const core=new Z80DebugCore(false);
     core.setCpm22Enabled(true);core.setAllowOutOfImage(true);core.loadImage(fs.readFileSync(outputFile),0x100);core.setEntry(0x100);
     expect(core.run(100000000).reason).toBe('BDOS 0: terminate');

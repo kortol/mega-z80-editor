@@ -9,6 +9,7 @@ export type Mz80CcCliOptions = {
     startup?: RuntimeStartupOptions | false;
     compiler?: Mz80CcCompilerKind;
     tsAbi?: "internal" | "static-frame";
+    integerModel?: "legacy16" | "c89-16";
     runtime?: RuntimeSelection;
     library?: string[];
     include?: string[];

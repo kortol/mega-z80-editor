@@ -1,3 +1,5 @@
+import type { IntegerType } from "./integerModel";
+export type IntegerModel = "legacy16" | "c89-16";
 export type ScalarType = "char" | "int" | "float";
 export type AggregateKind = "struct" | "union";
 export type TypeQualifiers = {
@@ -19,6 +21,7 @@ export type AggregateTypeRef = {
 
 export type PointerTypeRef = {
   kind: "pointer";
+  pointeeIntegerType?: IntegerType;
   pointee: PointerPointee;
   // Qualifiers on the pointer object itself (`int * const p`).
   qualifiers?: TypeQualifiers;
@@ -29,6 +32,7 @@ export type PointerTypeRef = {
 
 export type ArrayPointerTypeRef = {
   kind: "arrayPointer";
+  elementIntegerType?: IntegerType;
   elementType: ScalarType;
   elementValueType?: AggregateTypeRef | PointerTypeRef | FunctionPointerTypeRef | ArrayPointerTypeRef;
   length: number;
@@ -54,6 +58,7 @@ export type SourceType =
   | VoidTypeRef
   | {
     kind: "scalar";
+    integerType?: IntegerType;
     name: ScalarType;
     qualifiers?: TypeQualifiers;
   }
@@ -62,6 +67,7 @@ export type SourceType =
   | FunctionPointerTypeRef
   | {
     kind: "array";
+    elementIntegerType?: IntegerType;
     elementType: ScalarType;
     // Scalar arrays retain elementType; non-scalar arrays use this descriptor.
     elementValueType?: Exclude<ArrayElementTypeRef, ScalarType>;
@@ -74,6 +80,7 @@ export type SourceType =
 
 export type SourceProgram = {
   kind: "program";
+  integerModel?: IntegerModel;
   functionDeclarations?: Array<Omit<SourceFunction, "body">>;
   aggregates: SourceAggregateDef[];
   globals: SourceGlobalDecl[];
@@ -114,6 +121,7 @@ export type SourceLocalDecl = {
   name: string;
   type: SourceType;
   isStatic?: boolean;
+  isRegister?: boolean;
   initializer?: SourceInitializer;
 };
 
@@ -320,6 +328,7 @@ export type SourceForInit =
     name: string;
     type: SourceType;
     isStatic?: boolean;
+    isRegister?: boolean;
     initializer?: SourceInitializer;
     initStatements?: SourceSimpleStmt[];
   };
@@ -327,7 +336,7 @@ export type SourceForInit =
 export type SourceExpr =
   | { kind: "floatConst"; bits: number }
   | { kind: "compoundAddress"; name: string; initializers: SourceSimpleStmt[] }
-  | { kind: "const"; value: number }
+  | { kind: "const"; value: number; integerType?: IntegerType }
   | { kind: "string"; value: string }
   | { kind: "ref"; name: string }
   | { kind: "memberArrayIndex"; name: string; field: string; index: SourceExpr }
@@ -376,4 +385,4 @@ export type SourceExpr =
   | { kind: "cast"; type: SourceType; expr: SourceExpr }
   | { kind: "comma"; left: SourceExpr; right: SourceExpr }
   | { kind: "conditional"; condition: SourceExpr; thenExpr: SourceExpr; elseExpr: SourceExpr }
-  | { kind: "binary"; left: SourceExpr; right: SourceExpr; op: BinaryOp; isUnaryNegation?: boolean; isUnaryPlus?: boolean; isCompoundAssignment?: boolean };
+  | { kind: "binary"; left: SourceExpr; right: SourceExpr; op: BinaryOp; isUnaryNegation?: boolean; isUnaryPlus?: boolean; isCompoundAssignment?: boolean; isArrayIndexAddress?: boolean };

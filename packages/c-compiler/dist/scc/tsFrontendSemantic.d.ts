@@ -1,12 +1,15 @@
 import { AggregateKind, AdditiveOp, BitwiseOp, CompareOp, LogicalOp, MultiplicativeOp, PointerPointee, ScalarType, ShiftOp, SourceInitializer, SourceProgram, SourceType, TypeQualifiers, VoidTypeRef } from "./tsFrontendAst";
 import { ValueWidth } from "./tsProgram";
+import type { IntegerType } from "./integerModel";
 export type SemanticScalarType = {
+    integerType?: IntegerType;
     kind: "scalar";
     name: ScalarType;
     width: ValueWidth;
     qualifiers?: TypeQualifiers;
 };
 export type SemanticArrayType = {
+    elementIntegerType?: IntegerType;
     kind: "array";
     elementType: ScalarType;
     elementValueType?: SemanticAggregateType | SemanticPointerType | SemanticFunctionPointerType;
@@ -16,6 +19,7 @@ export type SemanticArrayType = {
     elementQualifiers?: TypeQualifiers;
 };
 export type SemanticPointerType = {
+    pointeeIntegerType?: IntegerType;
     kind: "pointer";
     pointee: PointerPointee;
     width: 2;
@@ -58,6 +62,7 @@ export type BoundLocalSymbol = {
     type: SemanticType;
     storageBytes: number;
     slot: number;
+    isRegister?: boolean;
 };
 export type BoundGlobalSymbol = {
     kind: "global";
@@ -68,6 +73,8 @@ export type BoundGlobalSymbol = {
     initializer?: SourceInitializer;
 };
 export type BoundProgram = {
+    functionDeclarations?: BoundFunctionSymbol[];
+    integerModel?: SourceProgram["integerModel"];
     kind: "boundProgram";
     globals: BoundGlobalSymbol[];
     functions: BoundFunction[];
@@ -233,6 +240,14 @@ export type BoundForInit = BoundSimpleStmt | {
     kind: "staticDecl";
 };
 export type BoundExpr = {
+    kind: 'integerUpdate';
+    pointer: BoundExpr;
+    right: BoundExpr;
+    op: string;
+    mode: 'prefix' | 'postfix';
+    type: SemanticScalarType | SemanticPointerType;
+    operationType: IntegerType;
+} | {
     kind: "floatUpdate";
     pointer: BoundExpr;
     right: BoundExpr;
@@ -255,6 +270,7 @@ export type BoundExpr = {
     kind: "floatConvert";
     expr: BoundExpr;
     type: SemanticScalarType;
+    unsignedInteger?: boolean;
 } | {
     kind: "floatTruth";
     expr: BoundExpr;
@@ -446,13 +462,14 @@ export type BoundExpr = {
     condition: BoundExpr;
     thenExpr: BoundExpr;
     elseExpr: BoundExpr;
-    type: SemanticScalarType | SemanticPointerType;
+    type: SemanticScalarType | SemanticPointerType | SemanticFunctionPointerType;
 } | {
     kind: "compare";
     left: BoundExpr;
     right: BoundExpr;
     op: CompareOp;
     type: SemanticScalarType;
+    unsigned?: boolean;
 } | {
     kind: "logical";
     left: BoundExpr;
@@ -471,12 +488,14 @@ export type BoundExpr = {
     right: BoundExpr;
     op: ShiftOp;
     type: SemanticScalarType;
+    unsigned?: boolean;
 } | {
     kind: "multiplicative";
     left: BoundExpr;
     right: BoundExpr;
     op: MultiplicativeOp;
     type: SemanticScalarType;
+    unsigned?: boolean;
 } | {
     kind: "additive";
     left: BoundExpr;
@@ -492,5 +511,6 @@ export declare function getAggregateLayoutFields(type: Pick<SemanticAggregateTyp
 export declare function getAggregateLayoutSize(type: Pick<SemanticAggregateType, "aggregateKind" | "name">): number;
 export declare function analyzeProgram(program: SourceProgram, sourceText: string, file?: string, options?: {
     runtimeVariadicNames?: ReadonlySet<string>;
+    integerTransportOnly?: boolean;
 }): BoundProgram;
 export {};
