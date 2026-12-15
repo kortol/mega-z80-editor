@@ -1,0 +1,150 @@
+{
+  "source": "int zero(void);int share(int);int twice(int (*p)(int),int);int plus(int);int inbound(int (*p)(int),int);int peek(void);extern int imported;extern int foreign_array[3];extern int *foreign_pointer;int local_shared=40;int local_cells[3];int *saved=&imported;int a;int b;int c;int d;int e;int f;int g;int h;int other(int x){return x+20;}int nested(int x){int keep;keep=1000+x;if(x-2)return x+keep;return twice(&other,10)+keep;}int callback_host(int (*p)(int),int x){int keep;keep=100;return p(x)+keep;}char byte_host(char x){return x+7;}int main(){int keep;keep=4321;a=zero();b=share(5);c=twice(&nested,2);d=inbound(&plus,40);e=peek();f=*saved;g=foreign_array[0];h=*foreign_pointer+keep;return 0;}",
+  "expected": {
+    "a": 321,
+    "b": 51,
+    "c": 2069,
+    "d": 143,
+    "e": 6,
+    "f": 123,
+    "g": 5,
+    "h": 4444,
+    "shared": 45
+  },
+  "interface": {
+    "version": 1,
+    "profile": "z80scc-096-sp-v1",
+    "objects": [],
+    "imports": [
+      {
+        "local": "zero",
+        "external": "extzero",
+        "returns": "int",
+        "params": []
+      },
+      {
+        "local": "share",
+        "external": "extshare",
+        "returns": "int",
+        "params": [
+          "int"
+        ]
+      },
+      {
+        "local": "twice",
+        "external": "exttw",
+        "returns": "int",
+        "params": [
+          {
+            "kind": "callback",
+            "returns": "int",
+            "params": [
+              "int"
+            ]
+          },
+          "int"
+        ]
+      },
+      {
+        "local": "inbound",
+        "external": "extfin",
+        "returns": "int",
+        "params": [
+          {
+            "kind": "callback",
+            "returns": "int",
+            "params": [
+              "int"
+            ]
+          },
+          "int"
+        ]
+      },
+      {
+        "local": "peek",
+        "external": "extpeek",
+        "returns": "int",
+        "params": []
+      },
+      {
+        "local": "plus",
+        "external": "extplus",
+        "returns": "int",
+        "params": [
+          "int"
+        ]
+      }
+    ],
+    "exports": [
+      {
+        "local": "callback_host",
+        "external": "ts_fun",
+        "returns": "int",
+        "params": [
+          {
+            "kind": "callback",
+            "returns": "int",
+            "params": [
+              "int"
+            ]
+          },
+          "int"
+        ]
+      },
+      {
+        "local": "byte_host",
+        "external": "ts_cb",
+        "returns": "char",
+        "params": [
+          "char"
+        ]
+      }
+    ],
+    "data": [
+      {
+        "local": "imported",
+        "external": "extdata",
+        "direction": "import",
+        "type": "int",
+        "count": 1,
+        "readonly": false
+      },
+      {
+        "local": "foreign_array",
+        "external": "extarr",
+        "direction": "import",
+        "type": "int",
+        "count": 3,
+        "readonly": false
+      },
+      {
+        "local": "foreign_pointer",
+        "external": "extptr",
+        "direction": "import",
+        "type": "int *",
+        "count": 1,
+        "readonly": false
+      },
+      {
+        "local": "local_shared",
+        "external": "shared",
+        "direction": "export",
+        "type": "int",
+        "count": 1,
+        "readonly": false
+      },
+      {
+        "local": "local_cells",
+        "external": "cells",
+        "direction": "export",
+        "type": "int",
+        "count": 3,
+        "readonly": false
+      }
+    ],
+    "effects": {
+      "callbacks": "declared",
+      "callbackLifetime": "call"
+    }
+  }
+}

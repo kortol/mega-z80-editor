@@ -15,14 +15,25 @@ const tsPreprocessor_1 = require("./tsPreprocessor");
 const tsProgram_1 = require("./tsProgram");
 const runtimeFeatures_1 = require("./runtimeFeatures");
 const translateAsm_1 = require("./translateAsm");
+const foreignBridges_1 = require("./foreignBridges");
+const node_crypto_1 = require("node:crypto");
+const integerTypeIdentity_1 = require("./integerTypeIdentity");
 class TsSccCompilerAdapter {
     fixtureId;
     abi;
     integerModel;
+    foreignInterfaces;
+    foreignMode;
     constructor(opts = {}) {
         this.fixtureId = opts.fixtureId;
         this.abi = opts.abi ?? "ts-internal";
         this.integerModel = opts.integerModel ?? 'legacy16';
+        this.foreignInterfaces = opts.foreignInterfaces ?? [];
+        this.foreignMode = opts.foreignMode ?? 'unit';
+        if (!['unit', 'program'].includes(this.foreignMode))
+            throw new Error('Unknown foreign registration mode');
+        if (this.fixtureId && this.foreignInterfaces.length)
+            throw new Error('Foreign interfaces require source mode');
         if (!['legacy16', 'c89-16'].includes(this.integerModel))
             throw new Error('Unknown integer model');
         if (this.fixtureId && this.integerModel !== 'legacy16')
@@ -36,9 +47,13 @@ class TsSccCompilerAdapter {
         if (this.fixtureId) {
             return compileFromFixture(logger, opts, this.fixtureId);
         }
-        return compileFromSource(logger, opts, this.abi, this.integerModel);
+        return compileFromSource(logger, opts, this.abi, this.integerModel, this.foreignInterfaces, this.foreignMode);
     }
     get abiProfile() { return this.abi; }
+    get configuredForeignInterfaces() { return this.foreignInterfaces; }
+    withForeignInterfaces(foreignInterfaces, foreignMode = 'program') {
+        return new TsSccCompilerAdapter({ fixtureId: this.fixtureId, abi: this.abi, integerModel: this.integerModel, foreignInterfaces, foreignMode });
+    }
 }
 exports.TsSccCompilerAdapter = TsSccCompilerAdapter;
 function describeFixture(fixtureId) {
@@ -79,18 +94,28 @@ function compileFromFixture(logger, opts, fixtureId) {
         stageDir,
     };
 }
-function compileFromSource(logger, opts, abi, integerModel = 'legacy16') {
+function compileFromSource(logger, opts, abi, integerModel = 'legacy16', foreignInterfaces = [], foreignMode = 'unit') {
     const resolvedInput = node_path_1.default.resolve(opts.inputFile);
     const stageRoot = node_path_1.default.resolve(opts.tempDir);
-    const stem = sanitizeStageStem(node_path_1.default.basename(resolvedInput, node_path_1.default.extname(resolvedInput)).toLowerCase());
+    const unitId = (0, node_crypto_1.createHash)('sha256').update(resolvedInput).digest('hex').slice(0, 12);
+    const stem = sanitizeStageStem(node_path_1.default.basename(resolvedInput, node_path_1.default.extname(resolvedInput)).toLowerCase()) + (foreignMode === 'program' ? '_' + unitId : '');
     const stageDir = node_path_1.default.join(stageRoot, stem);
     const preprocessedFile = node_path_1.default.join(stageDir, `${stem}.i`);
     const sccAsmFile = node_path_1.default.join(stageDir, `${stem}.scc.asm`);
     const asmFile = node_path_1.default.join(stageDir, `${stem}.asm`);
     const relFile = opts.outputRelFile ? node_path_1.default.resolve(opts.outputRelFile) : node_path_1.default.join(stageDir, `${stem}.rel`);
+    if (foreignInterfaces.length) {
+        if (relFile.toUpperCase() === resolvedInput.toUpperCase())
+            throw new Error('Foreign bridge output would overwrite its input');
+        node_fs_1.default.rmSync(relFile, { force: true });
+        node_fs_1.default.rmSync(relFile + '.foreign.json', { force: true });
+        node_fs_1.default.rmSync(relFile + '.abi.json', { force: true });
+    }
     const sourceText = node_fs_1.default.readFileSync(resolvedInput, "utf8");
     const preprocessed = (0, tsPreprocessor_1.preprocessTsCSource)(sourceText, resolvedInput, { ...opts, defines: { ...opts.defines, ...(integerModel === 'c89-16' ? { MZ80_INTEGER_C89_16: '1' } : {}) } });
-    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput, { integerModel, floatEnabled: opts.runtimeFeatures?.includes("float") ?? false });
+    const parsed = (0, tsFrontendParser_1.parseProgram)(preprocessed.sourceText, resolvedInput, { integerModel, floatEnabled: opts.runtimeFeatures?.includes("float") ?? false, retainPrototypes: foreignInterfaces.length > 0 || foreignMode === 'program' });
+    if (foreignMode === 'program')
+        mergeExternalGlobals(parsed);
     const usesFloat = (value) => {
         if (!value || typeof value !== "object")
             return false;
@@ -106,7 +131,9 @@ function compileFromSource(logger, opts, abi, integerModel = 'legacy16') {
     if (startupEntry && (startupEntry.isStatic || startupEntry.isVariadic || startupEntry.params.length || startupEntry.returnType.kind !== "scalar" || startupEntry.returnType.name !== "int"))
         throw new Error("startup entry must be an exported int function(void)");
     (0, runtimeFeatures_1.validateNumericProviders)(bound, opts.runtimeFeatures);
-    const spec = (0, tsFrontendLowering_1.lowerSourceProgram)(bound, `${stem}.i`, preprocessed.sourceText, resolvedInput, abi, opts.runtimeFeatures);
+    const foreign = (0, foreignBridges_1.prepareForeignBridges)(bound, foreignInterfaces, abi, { program: foreignMode === 'program', unitId: foreignMode === 'program' ? unitId : undefined });
+    const spec = (0, tsFrontendLowering_1.lowerSourceProgram)(bound, `${stem}.i`, preprocessed.sourceText, resolvedInput, abi, opts.runtimeFeatures, foreign.outbound);
+    const bindings = foreign.finish(spec);
     node_fs_1.default.mkdirSync(stageDir, { recursive: true });
     node_fs_1.default.writeFileSync(preprocessedFile, preprocessed.sourceText, "utf8");
     node_fs_1.default.writeFileSync(sccAsmFile, (0, tsProgram_1.emitProgram)(spec), "utf8");
@@ -120,8 +147,12 @@ function compileFromSource(logger, opts, abi, integerModel = 'legacy16') {
         smap: opts.smap,
     });
     if (ctx.errors.length > 0) {
+        if (foreignInterfaces.length)
+            node_fs_1.default.rmSync(relFile, { force: true });
         throw new Error(`TS source assembly failed for ${resolvedInput}: ${ctx.errors.map((entry) => entry.message).join("; ")}`);
     }
+    if (foreignInterfaces.length)
+        node_fs_1.default.writeFileSync(relFile + '.foreign.json', JSON.stringify({ version: 1, kind: 'ts-foreign', profile: foreignInterfaces[0].profile, abi, integerModel, objectSha256: (0, node_crypto_1.createHash)('sha256').update(node_fs_1.default.readFileSync(relFile)).digest('hex'), bindings }, null, 2) + '\n');
     return {
         inputFile: resolvedInput,
         preprocessedFile,
@@ -129,10 +160,34 @@ function compileFromSource(logger, opts, abi, integerModel = 'legacy16') {
         asmFile,
         relFile,
         stageDir,
+        ...(foreignInterfaces.length ? { foreignMetadataFile: relFile + '.foreign.json' } : {}),
     };
 }
 function sanitizeStageStem(stem) {
     return stem.replace(/[^a-z0-9_.$@]/gi, "_");
+}
+/** A shared header's extern declaration and this TU's definition own one object. */
+function mergeExternalGlobals(program) {
+    const globals = new Map();
+    for (const global of program.globals) {
+        const previous = globals.get(global.name);
+        if (!previous) {
+            globals.set(global.name, global);
+            continue;
+        }
+        const a = previous.type, b = global.type;
+        if (a.kind === 'array' && b.kind === 'array' && a.length !== undefined && b.length !== undefined && a.length !== b.length)
+            throw new Error(`Foreign program: conflicting data declarations '${global.name}'`);
+        const length = a.kind === 'array' && b.kind === 'array' ? (a.length ?? b.length) : undefined;
+        const key = (type) => (0, integerTypeIdentity_1.integerTypeKey)(type.kind === 'array' ? { ...type, length } : type) + JSON.stringify(type.qualifiers ?? {});
+        if (key(a) !== key(b) || !previous.isExtern && !global.isExtern && previous.initializer && global.initializer)
+            throw new Error(`Foreign program: conflicting data declarations '${global.name}'`);
+        if (previous.isExtern && !global.isExtern || !global.isExtern && global.initializer)
+            globals.set(global.name, global);
+        else if (a.kind === 'array' && a.length === undefined && b.kind === 'array')
+            a.length = b.length;
+    }
+    program.globals = [...globals.values()];
 }
 function parseSubsetProgram(sourceText) {
     const normalized = stripLineComments(sourceText);

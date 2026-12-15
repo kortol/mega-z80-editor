@@ -37,6 +37,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.link = link;
+exports.resolveLinkInputs = resolveLinkInputs;
 const parser_1 = require("./linker/core/parser");
 const linker_1 = require("./linker/core/linker");
 const binAdapter_1 = require("./linker/output/binAdapter");
@@ -145,9 +146,14 @@ function link(inputFiles, outputFile, opts) {
         console.log(`✅ Linked ${inputFiles.length} modules -> ${outputFile}`);
     }
 }
+/** The same lazy archive selection used by link(), without writing artifacts. */
+function resolveLinkInputs(files) {
+    return loadLinkInputs(files, false).inputs;
+}
 function loadLinkInputs(inputFiles, verbose) {
     const directMods = [];
     const directMaps = [];
+    const directInputs = [];
     const archives = [];
     for (const filePath of inputFiles) {
         if ((0, archive_1.isArchivePath)(filePath)) {
@@ -159,13 +165,15 @@ function loadLinkInputs(inputFiles, verbose) {
         if (verbose)
             console.log(`[LOAD] ${filePath}`);
         directMods.push((0, parser_1.parseRelFile)(filePath));
+        directInputs.push({ file: filePath, module: directMods[directMods.length - 1] });
         directMaps.push((0, model_1.readSourceMap)(filePath.replace(/\.[^.]+$/, ".smap")));
     }
     if (archives.length === 0) {
-        return { mods: directMods, sourceMaps: directMaps };
+        return { mods: directMods, sourceMaps: directMaps, inputs: directInputs };
     }
     const selectedMods = [...directMods];
     const selectedMaps = [...directMaps];
+    const selectedInputs = [...directInputs];
     const satisfied = new Set();
     const unresolved = new Set();
     const refreshState = () => {
@@ -201,13 +209,14 @@ function loadLinkInputs(inputFiles, verbose) {
                     console.log(`[ARCHIVE-LOAD] ${archive.path} -> ${member.name}`);
                 usedMembers.add(memberKey);
                 selectedMods.push(member.module);
+                selectedInputs.push({ file: archive.path, member: member.name, module: member.module });
                 selectedMaps.push(null);
                 refreshState();
                 changed = true;
             }
         }
     }
-    return { mods: selectedMods, sourceMaps: selectedMaps };
+    return { mods: selectedMods, sourceMaps: selectedMaps, inputs: selectedInputs };
 }
 function normalizeSection(section) {
     return (section ?? "CSEG").replace(/^\./, "").toUpperCase();

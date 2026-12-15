@@ -5,11 +5,15 @@ import type { CompileSccSourceResult } from "./scc/compilerAdapter";
 import { TsSccCompilerAdapter } from "./scc/tsCompilerAdapter";
 import { NumericFeature } from "./scc/runtimeFeatures";
 import { getBundledRuntimeDefines, getBundledRuntimeIncludeDirs } from "./scc/runtime";
+import {ForeignInterfaceInput,loadForeignInterfaces} from './scc/foreignProgram';
 
 /** Stable file-oriented entrypoint for the bundled TypeScript C subset compiler. */
 export type CompileCFileOptions = {
   features?: NumericFeature[];
   abi?: "ts-internal" | "ts-static-frame";
+  integerModel?:'legacy16'|'c89-16';
+  foreignInterfaces?:ForeignInterfaceInput[];
+  foreignMode?:'unit'|'program';
   inputFile: string;
   tempDir: string;
   outputRelFile?: string;
@@ -29,7 +33,7 @@ export type CompileCSourceOptions = Omit<CompileCFileOptions, "inputFile"> & {
 
 export function compileCFile(logger: Logger, options: CompileCFileOptions): CompileSccSourceResult {
   const runtime = { platform: "raw" as const, profile: "lite" as const, features: options.features };
-  return new TsSccCompilerAdapter({ abi: options.abi }).compileToRel(logger, {
+  return new TsSccCompilerAdapter({ abi: options.abi,integerModel:options.integerModel,foreignInterfaces:loadForeignInterfaces(options.foreignInterfaces),foreignMode:options.foreignMode }).compileToRel(logger, {
     ...options,
     ...(options.features !== undefined ? {
       runtimeFeatures: options.features,

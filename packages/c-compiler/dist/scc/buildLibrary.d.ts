@@ -1,9 +1,11 @@
 import { createArchive, Logger } from "@mz80/core";
 import { CompilerAdapter, ExternalSccCompilerAdapterOptions } from "./compilerAdapter";
+import { ForeignAbiProfile } from './foreignAbi';
 type ArchiveFiles = typeof createArchive;
 export type BuildSccLibraryOptions = {
     outputFile: string;
     inputFiles: string[];
+    foreignAbi?: ForeignAbiProfile;
     includeDirs?: string[];
     cppArgs?: string[];
     sccArgs?: string[];

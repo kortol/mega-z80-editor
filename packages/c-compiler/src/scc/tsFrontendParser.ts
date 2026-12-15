@@ -63,7 +63,7 @@ const BINARY_PRECEDENCE: ReadonlyArray<{
   { ops: ["*", "/", "%"] },
 ];
 
-export function parseProgram(sourceText: string, file?: string, options: { floatEnabled?: boolean; integerModel?: IntegerModel } = {}): SourceProgram {
+export function parseProgram(sourceText: string, file?: string, options: { floatEnabled?: boolean; integerModel?: IntegerModel; retainPrototypes?:boolean } = {}): SourceProgram {
   if(options.integerModel!==undefined && options.integerModel!=="legacy16" && options.integerModel!=="c89-16") throw new Error("Unknown integer model");
   const normalized = stripLineComments(sourceText);
   const context: ParseContext = {
@@ -114,7 +114,7 @@ export function parseProgram(sourceText: string, file?: string, options: { float
     }
     return Object.values(type).some(child => containsFloatType(child, seen));
   };
-  const headerPattern = /\b(?:(?:static|extern)\s+)?((?:(?:(?:signed|unsigned)\s+)?(?:char|int|short)(?:\s+int)?)|void|(?:(?:struct|union|enum)\s+[A-Za-z_]\w*)|(?:[A-Za-z_]\w*))((?:\s*\*)*)\s*([A-Za-z_]\w*)\s*\(/g;
+  const headerPattern = /\b(?:(?:static|extern)\s+)?((?:(?:(?:signed|unsigned)\s+)?(?:char|int|short)(?:\s+int)?\b)|void|(?:(?:struct|union|enum)\s+[A-Za-z_]\w*)|(?:[A-Za-z_]\w*))((?:\s*\*)*)\s*([A-Za-z_]\w*)\s*\(/g;
   let match: RegExpExecArray | null;
   while ((match = headerPattern.exec(normalized)) !== null) {
     const paramsStart = headerPattern.lastIndex;
@@ -129,7 +129,7 @@ export function parseProgram(sourceText: string, file?: string, options: { float
         const paramsText = normalized.slice(paramsStart, paramsEnd);
         const entries = splitTopLevelArgs(paramsText);
         const hasFloatParameter = entries.some(({ text }) => containsFloatType(parseTypeText(context, text.trim()) ?? parseTypeDeclarator(context, text.trim())?.type));
-        if (returnType && (context.integerModel==="c89-16" || containsFloatType(returnType) || hasFloatParameter)) {
+        if (returnType && (options.retainPrototypes || context.integerModel==="c89-16" || containsFloatType(returnType) || hasFloatParameter)) {
           const namedParams = entries.map(({ text }, index) => {
             const type = parseTypeText(context, text.trim());
             return type && type.kind !== "void" ? `${text} __prototype_arg_${index}` : text;

@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "profile": "z80scc-096-sp-v1",
+  "sourceSha256": "4edd319ba71cd464593b617e3b0136315ef382703e8c0b35c1ff61c61a9962b8",
+  "sccAsmSha256": "52a5ffc04d0de97a1a66344227ea4f73e2eecedfcf929a63f75665b472f1dbb0",
+  "referenceLockSha256": "18648265533f6a9f4a3d4a940bb6df67c9eecc07d9a790ac1731139af5fdbf93",
+  "consumerSha256": "055b4b60bad9ef858d1d253f97c5ae9b617f6ba8f418a7dd66c59905839d2707"
+}

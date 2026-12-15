@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "profile": "z80scc-096-sp-v1",
+  "referenceLockSha256": "18648265533f6a9f4a3d4a940bb6df67c9eecc07d9a790ac1731139af5fdbf93",
+  "programSha256": "697263931392785692b84298cba95ffd4ca768742525a58d531adb1847296121",
+  "foreignFixtures": [
+    {
+      "directory": "z80scc096",
+      "sourceSha256": "4e22131a62c4c6713e0dfeeecf0af1af98f43c7f8ee047b8bc9be1b89d5652cf",
+      "sccAsmSha256": "ce994a702bb637ea83178181767f562cccfdc31c25c58eb128f71d393a02b94c"
+    },
+    {
+      "directory": "z80scc096-bridges",
+      "sourceSha256": "4edd319ba71cd464593b617e3b0136315ef382703e8c0b35c1ff61c61a9962b8",
+      "sccAsmSha256": "52a5ffc04d0de97a1a66344227ea4f73e2eecedfcf929a63f75665b472f1dbb0"
+    }
+  ]
+}

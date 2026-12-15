@@ -30,6 +30,10 @@ function validateConfig(cfg) {
     for (const [where, cc] of [['cc', cfg.cc], ...Object.entries(cfg.targets ?? {}).map(([name, target]) => [`targets.${name}.cc`, target.cc])]) {
         if (cc?.integerModel !== undefined && !['legacy16', 'c89-16'].includes(cc.integerModel))
             errors.push(`${where}.integerModel must be legacy16 | c89-16`);
+        if (cc?.foreignInterfaces !== undefined && (!Array.isArray(cc.foreignInterfaces) || cc.foreignInterfaces.some(file => typeof file !== 'string' || !file.trim())))
+            errors.push(`${where}.foreignInterfaces must be an array of manifest paths`);
+        if (cc?.foreignAbi !== undefined && cc.foreignAbi !== 'z80scc-096-sp-v1')
+            errors.push(`${where}.foreignAbi must be z80scc-096-sp-v1`);
     }
     const as = cfg.as;
     const link = cfg.link;
@@ -47,7 +51,7 @@ function validateConfig(cfg) {
         if (runtime === undefined)
             return;
         if (typeof runtime === "string") {
-            if (!c_compiler_1.SCC_RUNTIME_NAMES.includes(runtime))
+            if (!c_compiler_2.SCC_RUNTIME_NAMES.includes(runtime))
                 errors.push(`${where} must be a legacy runtime name or structured runtime object (got ${runtime})`);
             return;
         }
@@ -58,11 +62,11 @@ function validateConfig(cfg) {
         const spec = runtime;
         if (spec.features !== undefined && (!Array.isArray(spec.features) || spec.features.some((name) => name !== "fixed" && name !== "bcd" && name !== "float")))
             errors.push(`${where}.features must contain only fixed | bcd | float`);
-        if (!c_compiler_1.BUNDLED_RUNTIME_PLATFORMS.includes(spec.platform))
+        if (!c_compiler_2.BUNDLED_RUNTIME_PLATFORMS.includes(spec.platform))
             errors.push(`${where}.platform must be cpm | msx-bios | raw`);
-        if (!c_compiler_1.BUNDLED_RUNTIME_PROFILES.includes(spec.profile))
+        if (!c_compiler_2.BUNDLED_RUNTIME_PROFILES.includes(spec.profile))
             errors.push(`${where}.profile must be lite | full`);
-        if (spec.exit !== undefined && (!c_compiler_1.MSX_RUNTIME_EXIT_MODES.includes(spec.exit) || spec.platform !== "msx-bios"))
+        if (spec.exit !== undefined && (!c_compiler_2.MSX_RUNTIME_EXIT_MODES.includes(spec.exit) || spec.platform !== "msx-bios"))
             errors.push(`${where}.exit is valid only for msx-bios: halt | return`);
     };
     validateRuntime("cc.runtime", cfg.cc?.runtime);
@@ -130,10 +134,11 @@ function validateConfig(cfg) {
 const assembler_1 = require("@mz80/assembler");
 const mz80_cc_1 = require("./cli/mz80-cc");
 const core_2 = require("@mz80/core");
+const c_compiler_1 = require("@mz80/c-compiler");
 const mz80_dbg_1 = require("./cli/mz80-dbg");
 const mz80_dbg_remote_1 = require("./cli/mz80-dbg-remote");
 const mz80_dap_1 = require("./cli/mz80-dap");
-const c_compiler_1 = require("@mz80/c-compiler");
+const c_compiler_2 = require("@mz80/c-compiler");
 const console_1 = require("./console");
 const program = new commander_1.Command();
 program.enablePositionalOptions();
@@ -164,16 +169,16 @@ function resolveRuntimeOptions(opts) {
             throw new Error("--runtime cannot be combined with --runtime-platform/profile/exit.");
         if (!opts.runtimePlatform || !opts.runtimeProfile)
             throw new Error("--runtime-platform and --runtime-profile must be specified together.");
-        if (!c_compiler_1.BUNDLED_RUNTIME_PLATFORMS.includes(opts.runtimePlatform))
+        if (!c_compiler_2.BUNDLED_RUNTIME_PLATFORMS.includes(opts.runtimePlatform))
             throw new Error(`Unknown runtime platform: ${opts.runtimePlatform}`);
-        if (!c_compiler_1.BUNDLED_RUNTIME_PROFILES.includes(opts.runtimeProfile))
+        if (!c_compiler_2.BUNDLED_RUNTIME_PROFILES.includes(opts.runtimeProfile))
             throw new Error(`Unknown runtime profile: ${opts.runtimeProfile}`);
-        if (opts.runtimeExit && (!c_compiler_1.MSX_RUNTIME_EXIT_MODES.includes(opts.runtimeExit) || opts.runtimePlatform !== "msx-bios")) {
+        if (opts.runtimeExit && (!c_compiler_2.MSX_RUNTIME_EXIT_MODES.includes(opts.runtimeExit) || opts.runtimePlatform !== "msx-bios")) {
             throw new Error(`Runtime exit mode is valid only for msx-bios: ${opts.runtimeExit}`);
         }
         return { platform: opts.runtimePlatform, profile: opts.runtimeProfile, ...(opts.runtimeFeature?.length ? { features: opts.runtimeFeature } : {}), ...(opts.runtimeExit ? { exit: opts.runtimeExit } : {}) };
     }
-    if (opts.runtime && !c_compiler_1.SCC_RUNTIME_NAMES.includes(opts.runtime))
+    if (opts.runtime && !c_compiler_2.SCC_RUNTIME_NAMES.includes(opts.runtime))
         throw new Error(`Unknown SCC runtime: ${opts.runtime}`);
     return opts.runtime;
 }
@@ -198,7 +203,7 @@ program
             : "normal";
     const logger = (0, core_1.createLogger)(logLevel);
     try {
-        (0, c_compiler_1.translateSccAsmFile)(logger, path_1.default.resolve(input), path_1.default.resolve(output));
+        (0, c_compiler_2.translateSccAsmFile)(logger, path_1.default.resolve(input), path_1.default.resolve(output));
     }
     catch (err) {
         logger.error(`Failed to translate SCC asm: ${err?.message ?? err}`);
@@ -207,7 +212,7 @@ program
 });
 program
     .command("scc-runtime <name> <output>")
-    .description(`Write bundled SCC runtime source (${c_compiler_1.SCC_RUNTIME_NAMES.join(", ")})`)
+    .description(`Write bundled SCC runtime source (${c_compiler_2.SCC_RUNTIME_NAMES.join(", ")})`)
     .option("--verbose", "Show detailed output")
     .option("--quiet", "Suppress logs")
     .action((name, output, opts) => {
@@ -217,12 +222,12 @@ program
             ? "verbose"
             : "normal";
     const logger = (0, core_1.createLogger)(logLevel);
-    if (!c_compiler_1.SCC_RUNTIME_NAMES.includes(name)) {
+    if (!c_compiler_2.SCC_RUNTIME_NAMES.includes(name)) {
         logger.error(`Unknown SCC runtime: ${name}`);
         process.exit(1);
     }
     try {
-        (0, c_compiler_1.writeSccRuntimeFile)(logger, name, path_1.default.resolve(output));
+        (0, c_compiler_2.writeSccRuntimeFile)(logger, name, path_1.default.resolve(output));
     }
     catch (err) {
         logger.error(`Failed to write SCC runtime: ${err?.message ?? err}`);
@@ -235,8 +240,11 @@ program
     .option("--compiler <kind>", "Compiler backend: sccz80 | ts", "sccz80")
     .option("--target-config <path>", "JSON file containing memory layout and startup options")
     .option("--integer-model <model>", "Integer model: legacy16 | c89-16 (8/16-bit integers, requires TS)")
+    .option('--foreign-interface <path>', 'Add a managed foreign interface manifest (TS)', collect, [])
+    .option('--foreign-abi <profile>', 'Reference ABI profile for external Small-C')
+    .option('--source <path>', 'Add a TS C translation unit', collect, [])
     .option("--ts-abi <profile>", "TS ABI: internal | static-frame (requires --compiler ts)")
-    .option("--runtime <name>", `Bundled runtime to link (${c_compiler_1.SCC_RUNTIME_NAMES.join(", ")})`)
+    .option("--runtime <name>", `Bundled runtime to link (${c_compiler_2.SCC_RUNTIME_NAMES.join(", ")})`)
     .option("--runtime-platform <platform>", "Runtime platform: cpm | msx-bios | raw")
     .option("--runtime-profile <profile>", "Runtime profile: lite | full")
     .option("--runtime-feature <name>", "Optional numeric module: fixed | bcd | float (repeatable)", collect, [])
@@ -280,6 +288,9 @@ program
             targetConfig: opts.targetConfig,
             tsAbi: opts.tsAbi,
             integerModel: opts.integerModel,
+            foreignInterface: opts.foreignInterface,
+            foreignAbi: opts.foreignAbi,
+            source: opts.source,
             runtime,
             library: opts.library,
             include: opts.include,
@@ -321,7 +332,7 @@ program
             : "normal";
     const logger = (0, core_1.createLogger)(logLevel);
     try {
-        (0, core_2.createArchive)(inputs.map((file) => path_1.default.resolve(file)), path_1.default.resolve(output));
+        (0, c_compiler_1.createSccArchive)(inputs.map((file) => path_1.default.resolve(file)), path_1.default.resolve(output));
     }
     catch (err) {
         logger.error(`Failed to create archive: ${err?.message ?? err}`);
@@ -331,7 +342,8 @@ program
 program
     .command("scc-lib <output> <inputs...>")
     .description("Build an mz80 archive from Small-C library sources via dcpp + sccz80")
-    .option("--preset <name>", `Use a bundled source preset (${Object.keys(c_compiler_1.SCC_LIBRARY_PRESETS).join(", ")})`)
+    .option('--foreign-abi <profile>', 'Reference ABI profile with private helpers and archive metadata')
+    .option("--preset <name>", `Use a bundled source preset (${Object.keys(c_compiler_2.SCC_LIBRARY_PRESETS).join(", ")})`)
     .option("-I, --include <dir>", "Add include directory for dcpp", collect, [])
     .option("--cpp-arg <arg>", "Pass a raw argument to dcpp", collect, [])
     .option("--scc-arg <arg>", "Pass a raw argument to sccz80", collect, [])
@@ -350,7 +362,8 @@ program
             : "normal";
     const logger = (0, core_1.createLogger)(logLevel);
     try {
-        (0, c_compiler_1.buildSccLibraryArchive)(logger, output, inputs, {
+        (0, c_compiler_2.buildSccLibraryArchive)(logger, output, inputs, {
+            foreignAbi: opts.foreignAbi,
             include: opts.include,
             preset: opts.preset,
             cppArg: opts.cppArg,
@@ -372,11 +385,13 @@ program
     .command("build [target]")
     .description("Build target from mz80.yaml project configuration")
     .option("--list", "list available targets and exit")
-    .option("--runtime <name>", `Override bundled runtime (${c_compiler_1.SCC_RUNTIME_NAMES.join(", ")})`)
+    .option("--runtime <name>", `Override bundled runtime (${c_compiler_2.SCC_RUNTIME_NAMES.join(", ")})`)
     .option("--runtime-platform <platform>", "Override runtime platform: cpm | msx-bios | raw")
     .option("--runtime-profile <profile>", "Override runtime profile: lite | full")
     .option("--runtime-exit <mode>", "Override MSX exit mode: halt | return")
     .option("--library <path>", "Override link archive input", collect, [])
+    .option('--foreign-interface <path>', 'Override managed foreign manifests (relative to current directory)', collect, [])
+    .option('--foreign-abi <profile>', 'Override external Small-C reference ABI')
     .option("-I, --include <dir>", "Override include directory for dcpp", collect, [])
     .option("--cpp-arg <arg>", "Override raw dcpp argument", collect, [])
     .option("--scc-arg <arg>", "Override raw sccz80 argument", collect, [])
@@ -414,6 +429,8 @@ program
             runtime: resolveRuntimeOptions(opts),
             libraries: opts.library?.length ? opts.library : undefined,
             cc: {
+                foreignInterfaces: opts.foreignInterface?.length ? opts.foreignInterface.map((file) => path_1.default.resolve(file)) : undefined,
+                foreignAbi: opts.foreignAbi,
                 includeDirs: opts.include?.length ? opts.include : undefined,
                 cppArgs: opts.cppArg?.length ? opts.cppArg : undefined,
                 sccArgs: opts.sccArg?.length ? opts.sccArg : undefined,

@@ -23,6 +23,11 @@
 - [scc-ts-c-subset.md](scc-ts-c-subset.md): supported / unsupported C subset matrix
 - [scc-ts-binary-abi.md](scc-ts-binary-abi.md): generated code、aggregate、pointer-to-array、variadic ABI
 - [scc-ts-static-frame-abi-design.md](scc-ts-static-frame-abi-design.md): A1.1 non-reentrant ABI の Goal、MVP contract、task 分解
+- [scc-external-interop-design.md](scc-external-interop-design.md): A4の実物Small-C調査、helper/ASMの互換境界、Goal・16タスクと4 delivery Slice
+- [scc-external-slice1-audit.md](scc-external-slice1-audit.md): A4 Slice 1完了。参照lock・32-bit source rebuild、28 private helper、ASM再配置・schema・CP/M/配布検証
+- [scc-external-slice2-audit.md](scc-external-slice2-audit.md): A4 Slice 2の型付きimport/export、data共有、同期callbackの再入とstatic-frame境界
+- [scc-external-slice3-audit.md](scc-external-slice3-audit.md): A4 Slice 3のCLI/project・native archive・複数TU、metadata/ABI preflightと実物tool検証
+- [scc-external-slice4-audit.md](scc-external-slice4-audit.md): A4完了。CP/M/raw/MSX・numeric全選択・通常/縮小配布・VSIX、bridgeとstackの計測・最終gate
 - [scc-ts-array-element-design.md](scc-ts-array-element-design.md): fixed-size multidimensional array design
 - [scc-runtime-guide.md](scc-runtime-guide.md): multi-platform runtime configuration、ABI、library boundary、artifact
 - [scc-feature-plan.md](scc-feature-plan.md): 全体 Feature List、次期の repository 整備、ABI profile、heap、numeric / float 拡張計画

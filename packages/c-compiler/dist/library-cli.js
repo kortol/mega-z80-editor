@@ -16,6 +16,7 @@ function buildSccLibraryArchive(logger, outputFile, inputFiles, opts) {
         : inputFiles.map((file) => node_path_1.default.resolve(file));
     (0, buildLibrary_1.buildSccLibrary)(logger, {
         outputFile: node_path_1.default.resolve(outputFile),
+        foreignAbi: opts.foreignAbi,
         inputFiles: resolvedInputs,
         includeDirs: opts.include ?? [],
         cppArgs: opts.cppArg ?? [],

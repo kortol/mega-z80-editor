@@ -223,6 +223,19 @@ try {
   fs.copyFileSync(path.join(root,'packages/c-compiler/tools/numeric-pack-probe.cjs'),numericProbe);
   fs.copyFileSync(path.join(root,'packages/c-compiler/docs/examples/numeric-probe.c'),path.join(installRoot,'numeric-probe.c'));
   run(process.execPath,[numericProbe,'fixed,bcd,float'],installRoot);
+  const foreignProbe=path.join(installRoot,'foreign-probe.cjs');
+  fs.copyFileSync(path.join(root,'packages/c-compiler/tools/foreign-pack-probe.cjs'),foreignProbe);
+  fs.copyFileSync(path.join(root,'packages/c-compiler/src/scc/__tests__/fixtures/foreign/z80scc096/probe.scc.asm'),path.join(installRoot,'foreign-probe.scc.asm'));
+  run(process.execPath,[foreignProbe],installRoot);
+  const foreignProgramProbe=path.join(installRoot,'foreign-program-probe.cjs');
+  fs.copyFileSync(path.join(root,'packages/c-compiler/tools/foreign-program-pack-probe.cjs'),foreignProgramProbe);
+  const foreignProgramFixtures=path.join(root,'packages/c-compiler/src/scc/__tests__/fixtures/foreign/z80scc096-bridges');
+  for(const [input,output] of [['probe.scc.asm','foreign-bridge.scc.asm'],['program.json','foreign-program.json'],['consumer.json','foreign-program-interface.json']])fs.copyFileSync(path.join(foreignProgramFixtures,input),path.join(installRoot,output));
+  run(process.execPath,[foreignProgramProbe],installRoot);
+
+  for(const file of ['foreign-platform-pack-probe.cjs','foreign-platform-cases.cjs'])fs.copyFileSync(path.join(root,'packages/c-compiler/tools',file),path.join(installRoot,file));
+  fs.cpSync(path.join(root,'packages/c-compiler/src/scc/__tests__/fixtures/foreign'),path.join(installRoot,'foreign-fixtures'),{recursive:true});
+  run(process.execPath,[path.join(installRoot,'foreign-platform-pack-probe.cjs'),'fixed,bcd,float'],installRoot);
 
   const cli = path.join(installRoot, "node_modules", "@mz80", "cli", "dist", "index.js");
   const cliBin = path.join(installRoot, "node_modules", ".bin", process.platform === "win32" ? "mz80.cmd" : "mz80");

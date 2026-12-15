@@ -3,10 +3,18 @@ import { link, Logger, LinkMemoryLayout } from "@mz80/core";
 import { RuntimeStartupOptions } from "./startup";
 import { CompilerAdapter, ExternalSccCompilerAdapterOptions } from "./compilerAdapter";
 import { RuntimeSelection } from "./runtime";
+import { ForeignInterfaceInput } from './foreignProgram';
+import { ForeignAbiProfile } from './foreignAbi';
 type AssembleFile = typeof assemble;
 type LinkFiles = typeof link;
 export type CompileSccProgramOptions = {
     inputFile: string;
+    inputFiles?: string[];
+    compiler?: 'ts' | 'sccz80';
+    tsAbi?: 'ts-internal' | 'ts-static-frame';
+    integerModel?: 'legacy16' | 'c89-16';
+    foreignInterfaces?: ForeignInterfaceInput[];
+    foreignAbi?: ForeignAbiProfile;
     outputFile: string;
     includeDirs?: string[];
     cppArgs?: string[];
@@ -42,6 +50,7 @@ export type { CompileSccSourceResult } from "./compilerAdapter";
 export declare function compileSccProgram(logger: Logger, opts: CompileSccProgramOptions, deps?: CompileDeps): {
     outputFile: string;
     relFile: string;
+    relFiles: string[];
     runtimeRelFile?: string;
     tempDir: string;
 };

@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "profile": "z80scc-096-sp-v1",
+  "package": "Z80SCC / zcc 0.96",
+  "banner": [
+    "Coder (2.4,86/11/14)",
+    "Front End (2.7,84/11/28)"
+  ],
+  "compilerFlags": [],
+  "preprocessorFlags": [],
+  "optimizer": false,
+  "frame": "sp",
+  "hashes": {
+    "README": "046b058f34892735844b7645257020a7a4670d7da76bb937210d688dc09b95f7",
+    "SCC/DEFS.H": "58819b39d7b26ce389f7606b146e7940a1d3ba422b39428531402e1e96b9c157",
+    "SCC/CODEZ80.C": "a7184cb554eb52eb9d7fe7b7d39f8d41f4cbf04c23b14245fe2c0e70af8455da",
+    "SCC/FUNCTION.C": "ff99fcc6eead63c1d2fe64291869132320422d97bf07a6bda43380a55a25ae49",
+    "SCC/PRIMARY.C": "897bdf94d7216c201f14e307be3b82bebf0a07b491234c37aec6b1b2f5081a1f",
+    "TEST/0CRT.ASM": "5f16bbfb7af2896f99af6718f3667f4535160cbc5dc4ff18ba2690e1411ee31e",
+    "bin/sccz80": "fc8e105f95f8cb1e0e33e94cdc4d208b6c43393855df816fd9c8e6c78e2c3902",
+    "bin/dcpp": "af76ca057e4b9f1717a32c4a972506609be63467a83a9bfc62a0eba38cb70f22",
+    "SCC/DATA.C": "0244e7b687f39155addf90270141b3338c1d9ee9a784c10c81d51cdd76e46a5d",
+    "SCC/DATA.H": "5573bc0d6aa5f42f28834ac906ec2e761401706e452f68ded376ea255eb00b99",
+    "SCC/ERROR.C": "647094e04a68fbc98b510e82e16fd53a7ec628709551ed5531a5d2026e25f4ad",
+    "SCC/EXPR.C": "b5ea868db2ea554a8a2f6e602e3459c8d38e5800b99c621d6351f2f215e80d44",
+    "SCC/GEN.C": "0bbee0075b959bfe4d63d80fa4fe6546b27308f61e0b170f50956dce7fbdf3f8",
+    "SCC/IO.C": "9fd19090d1082f1d60b474233a35135cc1ac953aef8d28fa2fb5dbe977cae5b6",
+    "SCC/LEX.C": "13a99f1763f1a30ad63d7d4e2bf39582f2bd3410edefef929c043231fec75452",
+    "SCC/MAIN.C": "7a4c9c09c672bada8dbeb573113e629cc4fb553c49760894b8a424333fa14406",
+    "SCC/MAKEFILE": "c95b73aea260bfb3c6d6dbc81f00a9c2af3eefe2c3ae331aa5f7d96fb6f0bae3",
+    "SCC/PREPROC.C": "927046ca02d8fdde2fd47c0a913b805b4bb9f3c6ebd4c011d3c19a6b89691685",
+    "SCC/STMT.C": "43ae49e218a80512d983e2334e745b2f5077c2ee8f4abf9e0040c2b8bc4bfb3a",
+    "SCC/SYM.C": "4d163dc045c081fbdeee7275e48704e6def2d222bd05db50a83cf78654a5f0cf",
+    "SCC/WHILE.C": "e5ef23c0cf7b38a429c1e37a269465be87776716a45fc496cb7c216ed82207e0",
+    "PP/CPP.H": "5cfd4b06a870a71929265c4e89a70d0391b5a6cba33ad5b37a18c5331879e59c",
+    "PP/CPP1.C": "b6e3eed9842861d2c510d211646942c8ab919c6ff117e72a300283ae22a8e96a",
+    "PP/CPP2.C": "6f85688414c8eca3bf84c8be7483ffaf9dc0e06f5174d787fbd8c311b2e02e96",
+    "PP/CPP3.C": "44c4ed279e62bd1e1725c5594984d042ff4b11125e10e0331646a2fc12091107",
+    "PP/CPP4.C": "115c679cbec27b207d81d39c72f406455187b0db7446e24cef3bfe92932c1aaf",
+    "PP/CPP5.C": "d9c2ec564cbd71933b6a9779e04b4c1085af17e33f53883dba672612395cdda2",
+    "PP/CPP6.C": "3bff279e53b839dc17fe0c6c5ebb7300abfd5894842fc5ae6e2236a2a779c0b6",
+    "PP/CPPDEF.H": "2343392bc0654f0ef254c2a9d3c37eab6acfcd8c30394a81bc2686c75e16e54f",
+    "PP/MAKEFILE": "9c92e83e347035f18b444b244de291b6eb15d06fed265a7e0623c4d16007e636"
+  },
+  "helperAssetSha256": "194cff181daf4dda1e2371ace7060dbed215432da4bdfb4297f1cd71d87bbf99",
+  "sourceBuild": {
+    "compiler": "gcc",
+    "flags": [
+      "-m32",
+      "-std=gnu89",
+      "-O",
+      "-fcommon",
+      "-w",
+      "-I."
+    ],
+    "lowercaseFiles": true
+  },
+  "host": "Linux ELF i386 (32-bit); gcc multilib and 32-bit libc required"
+}

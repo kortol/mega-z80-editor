@@ -1,3 +1,4 @@
+import {anchorSccLocation,mapSccCode,splitSccComment} from './asmLexical';
 export type SccAsmTranslateOptions = {
   moduleName?: string;
 };
@@ -10,9 +11,7 @@ const AREA_TO_SECTION: Record<string, string> = {
 };
 
 function splitComment(line: string): { code: string; comment: string } {
-  const idx = line.indexOf(";");
-  if (idx < 0) return { code: line, comment: "" };
-  return { code: line.slice(0, idx), comment: line.slice(idx) };
+  return splitSccComment(line);
 }
 
 function normalizeWhitespace(text: string): string {
@@ -61,15 +60,15 @@ function collectDottedSymbols(lines: string[]): Map<string, string> {
 }
 
 function replaceNumericLocalRefs(text: string, map: Map<string, string>): string {
-  return text.replace(/(?<![A-Za-z0-9_])\.(\d+)(?![A-Za-z0-9_])/g, (full) => map.get(full) ?? full);
+  return mapSccCode(text,part=>part.replace(/(?<![A-Za-z0-9_])\.(\d+)(?![A-Za-z0-9_])/g, (full) => map.get(full) ?? full));
 }
 
 function replaceDottedSymbolRefs(text: string, map: Map<string, string>): string {
-  return text.replace(/(?<![A-Za-z0-9_])\.[A-Za-z_@$][A-Za-z0-9_@$]*/g, (full) => map.get(full) ?? full);
+  return mapSccCode(text,part=>part.replace(/(?<![A-Za-z0-9_])\.[A-Za-z_@$][A-Za-z0-9_@$]*/g, (full) => map.get(full) ?? full));
 }
 
 function normalizeImmediate(code: string): string {
-  return code.replace(/#(?=(?:0x[0-9A-Fa-f]+|\d+|'.*?'|".*?"|[.\w_+-]))/g, "");
+  return mapSccCode(code,part=>part.replace(/#(?=(?:0x[0-9A-Fa-f]+|\d+|[.\w_+-]|$))/g, ""));
 }
 
 function normalizeJump(code: string): string {
@@ -95,13 +94,22 @@ export function translateSccAsm(source: string, options: SccAsmTranslateOptions 
   const externs = new Set<string>();
   const body: string[] = [];
   const prologue: string[] = [];
+  const identifiers=new Set(source.match(/[A-Za-z_][A-Za-z0-9_]*/g)?.map(name=>name.toUpperCase()));
+  let pcId=0;
 
   for (const originalLine of lines) {
     const { code, comment } = splitComment(originalLine);
-    const normalizedCode = replaceDottedSymbolRefs(
+    let normalizedCode = replaceDottedSymbolRefs(
       replaceNumericLocalRefs(code, numericLocalLabels),
       dottedSymbols,
     );
+    // Anchor current-location expressions at this statement, not the eventual
+    // output origin. The assembler emits the ordinary label/addend relocation.
+    if(!/^\s*(?:\.\s*=|\.(?:module|globl|area)\b)/i.test(normalizedCode)){
+      const anchored=anchorSccLocation(normalizedCode,()=>{let label:string;do{label=`__scc_pc_${pcId++}`;}while(identifiers.has(label.toUpperCase()));identifiers.add(label.toUpperCase());return label;});
+      normalizedCode=anchored.code;
+      if(anchored.label){defined.add(anchored.label.toUpperCase());body.push(`${anchored.label}:`);}
+    }
     const trimmed = normalizedCode.trim();
 
     if (!trimmed) {

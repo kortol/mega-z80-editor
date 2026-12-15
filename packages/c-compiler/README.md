@@ -35,11 +35,18 @@ CLIの `--integer-model c89-16`、projectの `cc.integerModel` で選択でき�
 signed/unsignedの7整数型、promotion/UAC、unsigned size_t、optional floatとの変換に対応します。
 仕様と実行範囲は [C1 design](docs/scc-integer-design.md) と [platform監査](docs/scc-integer-slice4-audit.md) を参照してください。
 
+A4は固定profileで4/4 Slice（100%）。`compileSccProgram`の`foreignInterfaces`と追加`inputFiles`、CLI/project設定を提供します。
+native archiveには`createSccArchive`で型付きbridge/helperのmetadataを保持できます。
+参照Small-C・複数TUの使用例は[A4 Slice 3監査](docs/scc-external-slice3-audit.md)、
+CP/M/raw/MSX・numeric選択・配布/VSIXと実測値は[A4 Slice 4監査](docs/scc-external-slice4-audit.md)を参照してください。
+
 ```bash
 pnpm --filter @mz80/c-compiler run build
 pnpm --filter @mz80/c-compiler run test
 pnpm --filter @mz80/c-compiler run test:integer-platforms
 pnpm --filter @mz80/c-compiler run test:msx-integer
+pnpm --filter @mz80/c-compiler run test:foreign-program
+pnpm --filter @mz80/c-compiler run test:foreign-program-rebuild
 ```
 
 ## Runtime

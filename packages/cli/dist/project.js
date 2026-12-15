@@ -13,8 +13,10 @@ const path_1 = __importDefault(require("path"));
 const yaml_1 = __importDefault(require("yaml"));
 const core_1 = require("@mz80/core");
 const c_compiler_1 = require("@mz80/c-compiler");
-const assembler_1 = require("@mz80/assembler");
 const c_compiler_2 = require("@mz80/c-compiler");
+const node_crypto_1 = require("node:crypto");
+const assembler_1 = require("@mz80/assembler");
+const c_compiler_3 = require("@mz80/c-compiler");
 function loadProjectConfig(configPath, logger) {
     try {
         if (!fs_1.default.existsSync(configPath))
@@ -67,6 +69,10 @@ function resolveProjectTarget(configPath, cfg, requestedTarget) {
         libraries: raw.libraries,
     }, mergeCcOptions(cfg.cc, raw.cc));
     const runtimeName = mergedCc?.runtime ?? raw.runtime;
+    if (mergedCc?.foreignInterfaces !== undefined && (!Array.isArray(mergedCc.foreignInterfaces) || mergedCc.foreignInterfaces.some(file => typeof file !== 'string' || !file.trim())))
+        throw new Error('foreignInterfaces must be an array of manifest paths');
+    if (mergedCc?.foreignInterfaces?.length)
+        disambiguateForeignObjects(modules, raw.modules);
     return {
         name: targetName,
         output: path_1.default.resolve(configDir, raw.output),
@@ -80,6 +86,7 @@ function resolveProjectTarget(configPath, cfg, requestedTarget) {
                 ...mergedCc,
                 tempDir: mergedCc.tempDir ? path_1.default.resolve(configDir, mergedCc.tempDir) : undefined,
                 includeDirs: (mergedCc.includeDirs ?? []).map((entry) => path_1.default.resolve(configDir, entry)),
+                foreignInterfaces: (mergedCc.foreignInterfaces ?? []).map(entry => path_1.default.resolve(configDir, entry)),
             }
             : undefined,
         as: mergeAsOptions(cfg.as, raw.as),
@@ -88,6 +95,8 @@ function resolveProjectTarget(configPath, cfg, requestedTarget) {
 }
 function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides) {
     const target = applyBuildOverrides(resolveProjectTarget(configPath, cfg, requestedTarget), configPath, overrides);
+    if (target.cc?.foreignInterfaces?.length)
+        disambiguateForeignObjects(target.modules, cfg.targets[target.name].modules);
     const tempDir = target.cc?.tempDir
         ? path_1.default.resolve(target.cc.tempDir)
         : path_1.default.join(path_1.default.dirname(target.output), `.mz80-scc-${target.name}`);
@@ -101,16 +110,24 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
         throw new Error("tsAbi requires compiler: ts");
     if (target.cc?.tsAbi && !["internal", "static-frame"].includes(target.cc.tsAbi))
         throw new Error("Unknown TS ABI");
+    if (target.cc?.foreignInterfaces?.length && target.cc.compiler !== 'ts')
+        throw new Error('foreignInterfaces require compiler: ts');
+    if (target.cc?.foreignAbi && target.cc.compiler === 'ts')
+        throw new Error('foreignAbi requires external compiler');
+    if (new Set(target.modules.map(mod => mod.object.toUpperCase())).size !== target.modules.length)
+        throw new Error('Duplicate module object path; specify distinct object paths');
+    const interfaces = (0, c_compiler_2.loadForeignInterfaces)(target.cc?.foreignInterfaces ?? []);
     if (target.cc?.tsAbi === "static-frame" && target.modules.filter((mod) => mod.kind === "c").length !== 1) {
         throw new Error("ts-static-frame requires exactly one C translation unit");
     }
     const compilerAdapter = target.cc?.compiler === "ts"
-        ? new c_compiler_2.TsSccCompilerAdapter({ integerModel: target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
-        : new c_compiler_2.ExternalSccCompilerAdapter({
+        ? new c_compiler_3.TsSccCompilerAdapter({ integerModel: target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal", foreignInterfaces: interfaces, foreignMode: interfaces.length ? 'program' : 'unit' })
+        : new c_compiler_3.ExternalSccCompilerAdapter({
             dcppPath: target.cc?.dcpp,
             sccz80Path: target.cc?.sccz80,
             toolMode: target.cc?.toolMode ?? "host",
             tracePipeline: target.cc?.tracePipeline,
+            foreignAbi: target.cc?.foreignAbi,
         });
     const configured = !!target.link?.memory && target.cc?.startup !== false && !!target.runtime;
     if (target.cc?.startup !== undefined && target.cc.startup !== false && !target.link?.memory)
@@ -118,17 +135,17 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
     if (target.cc?.startup !== undefined && target.cc.startup !== false && !target.runtime)
         throw new Error("startup requires structured runtime");
     if (configured) {
-        if (!(compilerAdapter instanceof c_compiler_2.TsSccCompilerAdapter) || typeof target.runtime.name === "string")
+        if (!(compilerAdapter instanceof c_compiler_3.TsSccCompilerAdapter) || typeof target.runtime.name === "string")
             throw new Error("configured startup requires TS compiler and structured runtime");
-        const artifacts = (0, c_compiler_2.getBundledRuntimeArtifacts)(target.runtime.name);
+        const artifacts = (0, c_compiler_3.getBundledRuntimeArtifacts)(target.runtime.name);
         if (path_1.default.resolve(target.runtime.object) !== path_1.default.resolve(artifacts.crtRelPath))
             throw new Error("startup cannot be combined with runtimeObject override");
         target.runtime.object = (0, c_compiler_1.buildConfiguredStartup)(target.runtime.name, target.link.memory, target.cc?.startup || {}, compilerAdapter.abiProfile, tempDir);
     }
     if (target.runtime?.source && target.runtime.asm) {
         fs_1.default.mkdirSync(path_1.default.dirname(target.runtime.source), { recursive: true });
-        fs_1.default.writeFileSync(target.runtime.source, (0, c_compiler_2.getBundledSccRuntime)(target.runtime.name), "utf8");
-        fs_1.default.writeFileSync(target.runtime.asm, (0, c_compiler_2.translateSccAsm)(fs_1.default.readFileSync(target.runtime.source, "utf8"), { moduleName: (0, c_compiler_2.runtimeId)(target.runtime.name) }), "utf8");
+        fs_1.default.writeFileSync(target.runtime.source, (0, c_compiler_3.getBundledSccRuntime)(target.runtime.name), "utf8");
+        fs_1.default.writeFileSync(target.runtime.asm, (0, c_compiler_3.translateSccAsm)(fs_1.default.readFileSync(target.runtime.source, "utf8"), { moduleName: (0, c_compiler_3.runtimeId)(target.runtime.name) }), "utf8");
         (0, assembler_1.assemble)(logger, target.runtime.asm, target.runtime.object, {
             ...(target.as ?? {}),
             relVersion: normalizeRelVersion(target.as?.relVersion),
@@ -141,7 +158,7 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
         for (const mod of target.modules) {
             fs_1.default.mkdirSync(path_1.default.dirname(mod.object), { recursive: true });
             if (mod.kind === "c") {
-                (0, c_compiler_2.compileSccSourceToRel)(logger, {
+                (0, c_compiler_3.compileSccSourceToRel)(logger, {
                     inputFile: mod.source,
                     outputRelFile: mod.object,
                     includeDirs: target.cc?.includeDirs ?? [],
@@ -151,8 +168,8 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
                     verbose: false,
                     sym: !!target.link?.sym,
                     smap: !!target.link?.smap,
-                    defines: target.runtime ? (0, c_compiler_2.getBundledRuntimeDefines)(target.runtime.name) : undefined,
-                    bundledIncludeDirs: target.runtime ? (0, c_compiler_2.getBundledRuntimeIncludeDirs)(target.runtime.name) : undefined,
+                    defines: target.runtime ? (0, c_compiler_3.getBundledRuntimeDefines)(target.runtime.name) : undefined,
+                    bundledIncludeDirs: target.runtime ? (0, c_compiler_3.getBundledRuntimeIncludeDirs)(target.runtime.name) : undefined,
                     runtimeFeatures: typeof target.runtime?.name === "object" ? target.runtime.name.features : [],
                     startupEntry: configured ? (target.cc?.startup && target.cc.startup.entry) || "main" : undefined,
                 }, compilerAdapter);
@@ -172,9 +189,12 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
             ...(target.runtime?.libraries ?? []),
             ...target.modules.map((mod) => mod.object),
             ...target.libraries,
+            ...(0, c_compiler_2.foreignObjectFiles)(interfaces),
         ];
-        (0, c_compiler_2.validateTsAbiLinkInputs)(linkInputs);
-        (0, core_1.link)(linkInputs, target.output, {
+        const uniqueInputs = [...new Set(linkInputs)];
+        (0, c_compiler_3.validateTsAbiLinkInputs)(uniqueInputs);
+        (0, c_compiler_2.validateForeignLinkInputs)(uniqueInputs, interfaces, { memory: target.link?.memory });
+        (0, core_1.link)(uniqueInputs, target.output, {
             ...(target.link ?? {}),
             requireSymbols: target.runtime?.requiredSymbols,
         });
@@ -182,7 +202,7 @@ function buildProjectTarget(configPath, cfg, requestedTarget, logger, overrides)
     }
     finally {
         if (!target.cc?.keepTemps && !target.cc?.tempDir) {
-            (0, c_compiler_2.safeRmDir)(tempDir);
+            (0, c_compiler_3.safeRmDir)(tempDir);
         }
     }
 }
@@ -214,9 +234,19 @@ function deriveObjectPath(targetOutput, sourcePath) {
     const base = path_1.default.basename(sourcePath).replace(/\.[^.]+$/, ".rel");
     return path_1.default.join(outDir, base);
 }
+function disambiguateForeignObjects(modules, entries) {
+    const counts = new Map();
+    for (const mod of modules)
+        counts.set(mod.object.toUpperCase(), (counts.get(mod.object.toUpperCase()) ?? 0) + 1);
+    modules.forEach((mod, index) => {
+        const entry = entries[index], implicit = typeof entry === 'string' || !entry.object?.trim();
+        if (counts.get(mod.object.toUpperCase()) > 1 && implicit)
+            mod.object = mod.object.replace(/\.rel$/i, '_' + (0, node_crypto_1.createHash)('sha256').update(mod.source).digest('hex').slice(0, 12) + '.rel');
+    });
+}
 function resolveRuntimePaths(configDir, targetOutput, runtimeName, runtimeObject) {
     if (typeof runtimeName !== "string") {
-        const artifacts = (0, c_compiler_2.getBundledRuntimeArtifacts)(runtimeName);
+        const artifacts = (0, c_compiler_3.getBundledRuntimeArtifacts)(runtimeName);
         return {
             name: runtimeName,
             object: path_1.default.resolve(configDir, runtimeObject && runtimeObject.trim().length > 0 ? runtimeObject : artifacts.crtRelPath),
@@ -226,7 +256,7 @@ function resolveRuntimePaths(configDir, targetOutput, runtimeName, runtimeObject
     }
     const objectPath = path_1.default.resolve(configDir, runtimeObject && runtimeObject.trim().length > 0
         ? runtimeObject
-        : path_1.default.join(path_1.default.dirname(targetOutput), `${(0, c_compiler_2.runtimeId)(runtimeName)}.rel`));
+        : path_1.default.join(path_1.default.dirname(targetOutput), `${(0, c_compiler_3.runtimeId)(runtimeName)}.rel`));
     const basePath = objectPath.replace(/\.rel$/i, "");
     return {
         name: runtimeName,
@@ -263,6 +293,8 @@ function mergeCcOptions(base, override) {
         includeDirs: override?.includeDirs ?? base?.includeDirs,
         cppArgs: override?.cppArgs ?? base?.cppArgs,
         sccArgs: override?.sccArgs ?? base?.sccArgs,
+        foreignInterfaces: override?.foreignInterfaces ?? base?.foreignInterfaces,
+        foreignAbi: override?.foreignAbi ?? base?.foreignAbi,
         startup: override?.startup === undefined ? base?.startup : override.startup === false ? false : { ...(base?.startup || {}), ...override.startup },
     };
 }
@@ -284,6 +316,7 @@ function applyBuildOverrides(target, configPath, overrides) {
                 tempDir: mergedCc.tempDir ? path_1.default.resolve(configDir, mergedCc.tempDir) : undefined,
                 includeDirs: (mergedCc.includeDirs ?? []).map((entry) => path_1.default.resolve(configDir, entry)),
                 libraries: (mergedCc.libraries ?? []).map((entry) => path_1.default.resolve(configDir, entry)),
+                foreignInterfaces: (mergedCc.foreignInterfaces ?? []).map(entry => path_1.default.resolve(configDir, entry)),
             }
             : undefined,
     };

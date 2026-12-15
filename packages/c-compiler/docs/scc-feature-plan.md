@@ -1,6 +1,6 @@
 # SCC Feature Plan
 
-更新日: 2026-12-10
+更新日: 2026-12-15
 
 ## 基準状態
 
@@ -67,7 +67,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | A1 | `ts-static-frame` 非リエントラント ABI | 候補 | [A1.1 design](scc-ts-static-frame-abi-design.md) で direct-call MVP と禁止範囲を定義 |
 | A2 | `ts-isr` interrupt ABI | 保留 | register save、nesting、runtime call policy、target interrupt model |
 | A3 | `ts-naked` ABI | 候補 | prologue/epilogue 無しの assembly boundary を定義する |
-| A4 | Small-C external object / assembler interoperability | 候補 | 現行 default profile の `P` を外部 object test で確定する |
+| A4 | Small-C external object / assembler interoperability | 完了: 100%（4/4 slice） | 固定profile `z80scc-096-sp-v1`。[A4 design](scc-external-interop-design.md)、[Slice 4監査](scc-external-slice4-audit.md)。typed bridge/data/callback、CLI/project・archive・複数TU、CP/M/raw/MSX・numeric選択・通常/縮小配布・VSIXを検証。Small-C一般はP |
 | A5 | SDCC `__sdcccall(0)` profile | 保留 | argument / return / aggregate rule と interop toolchain が必要 |
 | A6 | register preserved / clobbered contract | 完了: 100% | [A6/L1 design](scc-search-design.md)。通常TS Cのcaller-clobbered/SP契約。external object / ISRは別scope |
 | A7 | banked-memory / far pointer ABI | 保留 | 対象機種と linker memory model を先に選ぶ |
@@ -133,7 +133,14 @@ Slice 1/2/3の型・搬送・設定・四則演算・比較・整数変換・文
 Slice 4のraw/MSX RAM・ROM、startup、配布・全体回帰を完了した。
 A6/L1はその後の共通3 sliceとして実装した。caller-clobbered契約、qsort/bsearch、CP/M/rawのcallback・再入・packed要素と配布consumerを検証した。
 C1の詳細設計を採用した。型・搬送・設定、演算・変換、float/library/ABI、platform/配布の4 sliceで進める。
-Slice 1の型・storage、Slice 2の演算・変換、Slice 3のfloat/library/ABI、Slice 4のplatform・numeric選択・配布総合検証を完了し、C1は4/4（100%）。既定legacy16と対象外を維持する。A4等は後続候補とする。
+Slice 1の型・storage、Slice 2の演算・変換、Slice 3のfloat/library/ABI、Slice 4のplatform・numeric選択・配布総合検証を完了し、C1は4/4（100%）。既定legacy16と対象外を維持する。
+次のmilestoneはA4とし、[A4 design](scc-external-interop-design.md)で参照ABI、Goal、16タスクと4 delivery Sliceを設計した。
+Slice 1の参照固定・helper/ASM import基盤を完了した。signed char helperをprivateに分離し、間接callの現在位置式を再配置可能にした。
+Slice 2のtyped import/export、data共有、同期callbackの再入、static-frame outboundと禁止経路も完了した。
+Slice 3のCLI/project・native archive・複数TU統合と、抽出memberのmetadata/ABI/型契約検査も完了した。
+実物binaryとsource rebuildの双方で3経路・両整数モデル・2 originの各12 CP/M実行を確認した。
+Slice 4でraw/MSX・numeric全選択・通常/縮小配布・VSIX、サイズ/stack計測と総合回帰を完了し、A4は4/4（100%）。
+固定profile以外のSmall-C一般、外部float/variadic/aggregate ABI等は対象外を維持する。
 
 ## R0 — Runtime のリポジトリ再編成
 

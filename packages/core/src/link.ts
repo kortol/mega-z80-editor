@@ -139,12 +139,20 @@ export function link(
   }  
 }
 
+export type ResolvedLinkInput = { file:string; member?:string; module:RelModule };
+
+/** The same lazy archive selection used by link(), without writing artifacts. */
+export function resolveLinkInputs(files:string[]):ResolvedLinkInput[] {
+  return loadLinkInputs(files,false).inputs;
+}
+
 function loadLinkInputs(
   inputFiles: string[],
   verbose: boolean,
-): { mods: RelModule[]; sourceMaps: Array<SourceMapFile | null> } {
+): { mods: RelModule[]; sourceMaps: Array<SourceMapFile | null>; inputs:ResolvedLinkInput[] } {
   const directMods: RelModule[] = [];
   const directMaps: Array<SourceMapFile | null> = [];
+  const directInputs:ResolvedLinkInput[]=[];
   const archives = [];
 
   for (const filePath of inputFiles) {
@@ -155,15 +163,17 @@ function loadLinkInputs(
     }
     if (verbose) console.log(`[LOAD] ${filePath}`);
     directMods.push(parseRelFile(filePath));
+    directInputs.push({file:filePath,module:directMods[directMods.length-1]});
     directMaps.push(readSourceMap(filePath.replace(/\.[^.]+$/, ".smap")));
   }
 
   if (archives.length === 0) {
-    return { mods: directMods, sourceMaps: directMaps };
+    return { mods: directMods, sourceMaps: directMaps, inputs:directInputs };
   }
 
   const selectedMods = [...directMods];
   const selectedMaps = [...directMaps];
+  const selectedInputs=[...directInputs];
   const satisfied = new Set<string>();
   const unresolved = new Set<string>();
 
@@ -197,6 +207,7 @@ function loadLinkInputs(
         if (verbose) console.log(`[ARCHIVE-LOAD] ${archive.path} -> ${member.name}`);
         usedMembers.add(memberKey);
         selectedMods.push(member.module);
+        selectedInputs.push({file:archive.path,member:member.name,module:member.module});
         selectedMaps.push(null);
         refreshState();
         changed = true;
@@ -204,7 +215,7 @@ function loadLinkInputs(
     }
   }
 
-  return { mods: selectedMods, sourceMaps: selectedMaps };
+  return { mods: selectedMods, sourceMaps: selectedMaps, inputs:selectedInputs };
 }
 
 function normalizeSection(section?: string): string {

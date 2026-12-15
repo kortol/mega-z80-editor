@@ -100,12 +100,23 @@ local / argument は BSS frame、return は HL、runtime bridge は既存 stack 
 | profile | role | current status | compatibility boundary |
 | --- | --- | --- | --- |
 | `smallc` | default target profile | P | current `.scc.asm` and bundled runtime pass; historic Small-C external object ABI needs proof |
+| `z80scc-096-sp-v1` | optional managed foreign profile | S | Locked SP profile: typed scalar/pointer bridges, data and synchronous callbacks; CLI/project/archive/multiple TUs; CP/M/raw/MSX, numeric selection and package/VSIX consumers |
 | `sdcccall0` | future optional profile | N | requires distinct return/register/argument lowering and interop tests |
 | `sdcccall1` | not planned as default | N | register argument passing and different return registers conflict with the default profile |
 | `msxc-nonrec` | not planned as default | N | register-first, non-recursive calling convention |
 | `hitech-compiled` | research target | N | requires compiled auto/parameter blocks and linker overlay, not just call lowering |
 
 Small-C proof obligations are: 8/16-bit return register, argument push order and byte widening, caller/callee cleanup, pointer/function-pointer call, and aggregate convention where the selected Small-C implementation supports it.
+
+A4は [外部interop設計](scc-external-interop-design.md) の4 Sliceを完了した（100%）。
+参照profileはZ80SCC/zcc 0.96の既定SP出力`z80scc-096-sp-v1`。
+[Slice 1監査](scc-external-slice1-audit.md)のとおり、外部signed char helperをprivate namespaceへ分離し、
+間接callの`$+5`式を再配置可能にした。TSのzero extensionは維持する。
+型付きimport/export・data共有・同期callbackの再入・static-frame outboundを[Slice 2](scc-external-slice2-audit.md)で実装した。
+[Slice 3](scc-external-slice3-audit.md)でCLI/project・native archive・複数TUと内容hash付きmetadata/ABI preflightを統合した。
+[Slice 4](scc-external-slice4-audit.md)でplatform/numeric/通常・縮小配布/VSIXと実測・総合検証を完了した。
+既存の`smallc`一般の評価はPを維持する。
+取込み対象は外部生成ASMをmz80で再assembleしたnative REL/archive。ASxxxx等の元object形式は初期A4の対象外。
 
 ## Register Contract
 
@@ -143,7 +154,8 @@ static-frameの固定引数native bridgeはstring・ctype・stdlib・heapを扱�
 | scalar/pointer `HL` return | return emitter | scalar/pointer return runtime tests | S |
 | aggregate hidden return slot | lowering `paramSlotBase = 1` | struct/union aggregate return tests | S |
 | aggregate temporary slots | lowering allocation + frame layout | aggregate call/field consumer runtime tests | S |
-| Small-C external assembler/object interoperability | compatibility profile | no direct external object test | P |
+| Z80SCC 0.96 SP managed interoperability | A4 fixed profile `z80scc-096-sp-v1` | 4 Slice完了。参照lock/bridge/data/callback、CLI/project・archive・複数TU、platform/numeric/配布/VSIXを検証 | S |
+| Small-C external assembler/object interoperability (general) | compatibility family | 他のSmall-C実装・flags・native object形式へ固定profileの成功を一般化しない | P |
 | SDCC `__sdcccall(0)` interoperability | compatibility profile | no implementation/test | N |
 | byte-packed aggregate layout | semantic layout + emitter | unaligned `char`/`int`/`char` struct と union の by-value call/hidden-return CP/M test | S |
 | register preserved/clobbered set | A6: AF/BC/DE/HL/IX/IY caller-clobbered, SP balanced | searchRuntime callback destroys all general registers while caller locals survive | S |

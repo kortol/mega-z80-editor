@@ -9,6 +9,8 @@ const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
 const assembler_1 = require("@mz80/assembler");
 const translateAsm_1 = require("./translateAsm");
+const node_crypto_1 = require("node:crypto");
+const foreignAbi_1 = require("./foreignAbi");
 const externalToolchain_1 = require("./externalToolchain");
 class ExternalSccCompilerAdapter {
     dcppPath;
@@ -17,6 +19,7 @@ class ExternalSccCompilerAdapter {
     runTool;
     assembleFile;
     tracePipeline;
+    foreignAbi;
     constructor(opts = {}) {
         this.dcppPath = opts.dcppPath ?? "dcpp";
         this.sccz80Path = opts.sccz80Path ?? "sccz80";
@@ -24,6 +27,7 @@ class ExternalSccCompilerAdapter {
         this.runTool = opts.runTool ?? externalToolchain_1.defaultRunTool;
         this.assembleFile = opts.assembleFile ?? assembler_1.assemble;
         this.tracePipeline = !!opts.tracePipeline;
+        this.foreignAbi = opts.foreignAbi === undefined ? undefined : (0, foreignAbi_1.requireForeignAbiProfile)(opts.foreignAbi);
     }
     compileToRel(logger, opts) {
         const resolvedInput = node_path_1.default.resolve(opts.inputFile);
@@ -40,6 +44,18 @@ class ExternalSccCompilerAdapter {
         const sccAsmFile = node_path_1.default.join(stageDir, `${stem}.scc.asm`);
         const asmFile = node_path_1.default.join(stageDir, `${stem}.asm`);
         const relFile = opts.outputRelFile ? node_path_1.default.resolve(opts.outputRelFile) : node_path_1.default.join(stageDir, `${stem}.rel`);
+        const metadataFile = relFile + '.abi.json';
+        if (this.foreignAbi) {
+            const outputs = [preprocessedFile, sccAsmFile, asmFile, relFile, metadataFile, relFile + '.foreign.json'];
+            if (outputs.some(file => node_path_1.default.resolve(file).toUpperCase() === resolvedInput.toUpperCase()))
+                throw new Error('Foreign compiler output would overwrite its input');
+            // Failures must never leave a prior successful object available as new output.
+            for (const file of outputs)
+                node_fs_1.default.rmSync(file, { force: true });
+            if (opts.sccArgs?.length)
+                throw new Error('Foreign reference profile requires default SP compiler flags (no -x/optimizer)');
+            (0, foreignAbi_1.validateForeignSource)(node_fs_1.default.readFileSync(resolvedInput, 'utf8'));
+        }
         const runtimeDefines = Object.entries(opts.defines ?? {}).map(([name, value]) => `-D${name}=${value}`);
         const dcppArgs = [...(0, externalToolchain_1.buildCppArgs)(includeDirs, [...runtimeDefines, ...(opts.cppArgs ?? [])]), resolvedInput, preArg];
         const sccArgs = [...(opts.sccArgs ?? []), preArg];
@@ -65,18 +81,31 @@ class ExternalSccCompilerAdapter {
         catch (error) {
             throw new Error(`SCC asm discovery failed for ${resolvedInput}: ${error?.message ?? error}`);
         }
-        const translated = translateSccAsmFromFile(generatedAsmPath, sccAsmFile);
+        const translated = translateSccAsmFromFile(generatedAsmPath, sccAsmFile, this.foreignAbi);
         trace(logger, this.tracePipeline, `SCC translate: ${generatedAsmPath} -> ${translated.asmFile}`);
         node_fs_1.default.mkdirSync(node_path_1.default.dirname(relFile), { recursive: true });
-        const ctx = this.assembleFile(logger, translated.asmFile, relFile, {
-            relVersion: 2,
-            verbose: opts.verbose,
-            sym: opts.sym,
-            lst: false,
-            smap: opts.smap,
-        });
-        if (ctx.errors.length > 0) {
-            throw new Error(`Assembly failed for ${resolvedInput}: ${ctx.errors.map((e) => e.message).join("; ")}`);
+        try {
+            const ctx = this.assembleFile(logger, translated.asmFile, relFile, {
+                relVersion: 2,
+                verbose: opts.verbose,
+                sym: opts.sym,
+                lst: false,
+                smap: opts.smap,
+            });
+            if (ctx.errors.length > 0) {
+                throw new Error(`Assembly failed for ${resolvedInput}: ${ctx.errors.map((e) => e.message).join("; ")}`);
+            }
+            if (translated.foreign) {
+                const sha256 = (file) => (0, node_crypto_1.createHash)('sha256').update(node_fs_1.default.readFileSync(file)).digest('hex');
+                node_fs_1.default.writeFileSync(metadataFile, JSON.stringify({ version: 1, profile: this.foreignAbi, sourceSha256: sha256(resolvedInput), preprocessedSha256: sha256(preprocessedFile), sccAsmSha256: sha256(sccAsmFile), objectSha256: sha256(relFile), helperNamespace: translated.foreign.namespace, helpers: translated.foreign.helpers, compilerFlags: opts.sccArgs ?? [] }, null, 2) + '\n');
+            }
+        }
+        catch (error) {
+            if (this.foreignAbi) {
+                node_fs_1.default.rmSync(relFile, { force: true });
+                node_fs_1.default.rmSync(metadataFile, { force: true });
+            }
+            throw error;
         }
         return {
             inputFile: resolvedInput,
@@ -85,6 +114,7 @@ class ExternalSccCompilerAdapter {
             asmFile: translated.asmFile,
             relFile,
             stageDir,
+            ...(this.foreignAbi ? { foreignAbi: { profile: this.foreignAbi, metadataFile } } : {}),
         };
     }
 }
@@ -92,18 +122,21 @@ exports.ExternalSccCompilerAdapter = ExternalSccCompilerAdapter;
 function compileSccSourceToRel(logger, opts, adapter) {
     return adapter.compileToRel(logger, opts);
 }
-function translateSccAsmFromFile(generatedAsmPath, sccAsmFile) {
+function translateSccAsmFromFile(generatedAsmPath, sccAsmFile, profile) {
     const asmFile = sccAsmFile.replace(/\.scc\.asm$/i, ".asm");
     const source = generatedAsmPath === sccAsmFile
         ? sccAsmFile
         : copyAsm(generatedAsmPath, sccAsmFile);
-    const translated = (0, translateAsm_1.translateSccAsm)(node_fs_1.default.readFileSync(source, "utf8"), {
+    const original = node_fs_1.default.readFileSync(source, 'utf8');
+    const foreign = profile ? (0, foreignAbi_1.prepareForeignSccAsm)(original, profile) : undefined;
+    const translated = (0, translateAsm_1.translateSccAsm)(foreign?.source ?? original, {
         moduleName: node_path_1.default.basename(source),
     });
     node_fs_1.default.writeFileSync(asmFile, translated, "utf8");
     return {
         sccAsmFile: source,
         asmFile,
+        ...(foreign ? { foreign } : {}),
     };
 }
 function copyAsm(inputPath, outputPath) {

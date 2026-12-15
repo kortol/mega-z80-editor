@@ -276,3 +276,11 @@ size_tはlegacy16ではsigned 16-bit int alias、c89-16ではunsigned int。coun
 C1のstring APIはsize_tを使い、32768-byte操作と65535 countの早期停止を検証している。
 heapのarena上限32767 bytesは維持する。詳細は [C1 Slice 3 audit](scc-integer-slice3-audit.md) を参照する。
 詳細と再入・packed要素の検証は [search design](scc-search-design.md) を参照する。
+
+## Managed foreign ABI (A4)
+
+`z80scc-096-sp-v1`は明示interfaceと内容hash付きnative REL/archiveを使い、TSのstructured CRTと共存する。
+両整数モデルでCP/M/raw/MSX RAM/ROM、lite/full、optional numeric moduleの選択を検証した。
+internalはtyped import/export・data共有・呼出し中だけ有効な同期callback、static-frameはcallbackなしoutboundとdata共有に対応する。
+外部CRT/OS library、外部float/variadic/aggregate ABIは含まない。numericはTS側の選択runtimeである。
+通常・縮小配布とVSIXの実行根拠、再現コマンド、サイズ/stackの実測は[A4 Slice 4監査](scc-external-slice4-audit.md)を参照する。

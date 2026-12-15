@@ -1,0 +1,207 @@
+{
+  "profile": "z80scc-096-sp-v1",
+  "units": "bytes",
+  "method": "Single-binding native REL: TEXT section size minus bridge entry offset; includes callback thunks. BSS: two bytes per callback binding. Stack: execute each bridge with its callee stubbed at entry, relative to entry SP; includes forwarded slots and callee return address, excludes caller arguments/return and callee body. Callback thunk is measured separately. DATA alias adds no instructions/storage.",
+  "rows": [
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "word",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "byte",
+      "bridgeTextBytes": 18,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "pointer",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "three",
+      "bridgeTextBytes": 34,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 8
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "export",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-internal",
+      "sample": "callback",
+      "bridgeTextBytes": 58,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 2,
+      "bridgeStackBytes": 8,
+      "callbackThunkStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-static-frame",
+      "sample": "word",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-static-frame",
+      "sample": "byte",
+      "bridgeTextBytes": 18,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-static-frame",
+      "sample": "pointer",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "legacy16",
+      "abi": "ts-static-frame",
+      "sample": "three",
+      "bridgeTextBytes": 34,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 8
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "word",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "byte",
+      "bridgeTextBytes": 18,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "pointer",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "three",
+      "bridgeTextBytes": 34,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 8
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "signed-byte",
+      "bridgeTextBytes": 22,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "export",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-internal",
+      "sample": "callback",
+      "bridgeTextBytes": 58,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 2,
+      "bridgeStackBytes": 8,
+      "callbackThunkStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-static-frame",
+      "sample": "word",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-static-frame",
+      "sample": "byte",
+      "bridgeTextBytes": 18,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-static-frame",
+      "sample": "pointer",
+      "bridgeTextBytes": 14,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-static-frame",
+      "sample": "three",
+      "bridgeTextBytes": 34,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 8
+    },
+    {
+      "integerModel": "c89-16",
+      "abi": "ts-static-frame",
+      "sample": "signed-byte",
+      "bridgeTextBytes": 22,
+      "bridgeDataBytes": 0,
+      "bridgeBssBytes": 0,
+      "bridgeStackBytes": 4
+    }
+  ]
+}

@@ -3,6 +3,8 @@ import path from "path";
 import yaml from "yaml";
 import { Logger, link, LinkMemoryLayout } from "@mz80/core";
 import { buildConfiguredStartup, RuntimeStartupOptions } from "@mz80/c-compiler";
+import {ForeignAbiProfile,loadForeignInterfaces,foreignObjectFiles,validateForeignLinkInputs} from '@mz80/c-compiler';
+import {createHash} from 'node:crypto';
 import { assemble } from "@mz80/assembler";
 import { validateTsAbiLinkInputs, getBundledRuntimeIncludeDirs, compileSccSourceToRel, ExternalSccCompilerAdapter, TsSccCompilerAdapter, getBundledRuntimeArtifacts, getBundledRuntimeDefines, getBundledSccRuntime, RuntimeSelection, runtimeId, safeRmDir, ToolMode, translateSccAsm } from "@mz80/c-compiler";
 
@@ -41,6 +43,8 @@ export type Mz80CcOptions = {
   compiler?: "sccz80" | "ts";
   tsAbi?: "internal" | "static-frame";
   integerModel?: "legacy16" | "c89-16";
+  foreignInterfaces?:string[];
+  foreignAbi?:ForeignAbiProfile;
   runtime?: RuntimeSelection;
   libraries?: string[];
   includeDirs?: string[];
@@ -179,6 +183,8 @@ export function resolveProjectTarget(
   );
 
   const runtimeName = mergedCc?.runtime ?? raw.runtime;
+  if(mergedCc?.foreignInterfaces!==undefined&&(!Array.isArray(mergedCc.foreignInterfaces)||mergedCc.foreignInterfaces.some(file=>typeof file!=='string'||!file.trim())))throw new Error('foreignInterfaces must be an array of manifest paths');
+  if(mergedCc?.foreignInterfaces?.length)disambiguateForeignObjects(modules,raw.modules);
 
   return {
     name: targetName,
@@ -198,6 +204,7 @@ export function resolveProjectTarget(
         ...mergedCc,
         tempDir: mergedCc.tempDir ? path.resolve(configDir, mergedCc.tempDir) : undefined,
         includeDirs: (mergedCc.includeDirs ?? []).map((entry) => path.resolve(configDir, entry)),
+        foreignInterfaces:(mergedCc.foreignInterfaces??[]).map(entry=>path.resolve(configDir,entry)),
       }
       : undefined,
     as: mergeAsOptions(cfg.as, raw.as),
@@ -213,6 +220,7 @@ export function buildProjectTarget(
   overrides?: BuildProjectOverrides,
 ): ResolvedProjectTarget {
   const target = applyBuildOverrides(resolveProjectTarget(configPath, cfg, requestedTarget), configPath, overrides);
+  if(target.cc?.foreignInterfaces?.length)disambiguateForeignObjects(target.modules,cfg.targets![target.name].modules);
   const tempDir = target.cc?.tempDir
     ? path.resolve(target.cc.tempDir)
     : path.join(path.dirname(target.output), `.mz80-scc-${target.name}`);
@@ -221,16 +229,21 @@ export function buildProjectTarget(
   if(target.cc?.integerModel && target.cc.compiler!=="ts")throw new Error("integerModel requires compiler: ts");
   if (target.cc?.tsAbi && target.cc.compiler !== "ts") throw new Error("tsAbi requires compiler: ts");
   if (target.cc?.tsAbi && !["internal", "static-frame"].includes(target.cc.tsAbi)) throw new Error("Unknown TS ABI");
+  if(target.cc?.foreignInterfaces?.length&&target.cc.compiler!=='ts')throw new Error('foreignInterfaces require compiler: ts');
+  if(target.cc?.foreignAbi&&target.cc.compiler==='ts')throw new Error('foreignAbi requires external compiler');
+  if(new Set(target.modules.map(mod=>mod.object.toUpperCase())).size!==target.modules.length)throw new Error('Duplicate module object path; specify distinct object paths');
+  const interfaces=loadForeignInterfaces(target.cc?.foreignInterfaces??[]);
   if (target.cc?.tsAbi === "static-frame" && target.modules.filter((mod) => mod.kind === "c").length !== 1) {
     throw new Error("ts-static-frame requires exactly one C translation unit");
   }
   const compilerAdapter = target.cc?.compiler === "ts"
-    ? new TsSccCompilerAdapter({ integerModel:target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal" })
+    ? new TsSccCompilerAdapter({ integerModel:target.cc.integerModel, abi: target.cc.tsAbi === "static-frame" ? "ts-static-frame" : "ts-internal",foreignInterfaces:interfaces,foreignMode:interfaces.length?'program':'unit' })
     : new ExternalSccCompilerAdapter({
     dcppPath: target.cc?.dcpp,
     sccz80Path: target.cc?.sccz80,
     toolMode: target.cc?.toolMode ?? "host",
     tracePipeline: target.cc?.tracePipeline,
+    foreignAbi:target.cc?.foreignAbi,
   });
   const configured=!!target.link?.memory&&target.cc?.startup!==false&&!!target.runtime;
   if(target.cc?.startup!==undefined&&target.cc.startup!==false&&!target.link?.memory)throw new Error("startup requires memory layout");
@@ -293,9 +306,12 @@ export function buildProjectTarget(
       ...(target.runtime?.libraries ?? []),
       ...target.modules.map((mod) => mod.object),
       ...target.libraries,
+      ...foreignObjectFiles(interfaces),
     ];
-    validateTsAbiLinkInputs(linkInputs);
-    link(linkInputs, target.output, {
+    const uniqueInputs=[...new Set(linkInputs)];
+    validateTsAbiLinkInputs(uniqueInputs);
+    validateForeignLinkInputs(uniqueInputs,interfaces,{memory:target.link?.memory});
+    link(uniqueInputs, target.output, {
       ...(target.link ?? {}),
       requireSymbols: target.runtime?.requiredSymbols,
     });
@@ -334,6 +350,14 @@ function deriveObjectPath(targetOutput: string, sourcePath: string): string {
   const outDir = path.dirname(targetOutput);
   const base = path.basename(sourcePath).replace(/\.[^.]+$/, ".rel");
   return path.join(outDir, base);
+}
+
+function disambiguateForeignObjects(modules:ResolvedProjectModule[],entries:Mz80ProjectTargetModule[]):void{
+  const counts=new Map<string,number>();for(const mod of modules)counts.set(mod.object.toUpperCase(),(counts.get(mod.object.toUpperCase())??0)+1);
+  modules.forEach((mod,index)=>{
+    const entry=entries[index],implicit=typeof entry==='string'||!entry.object?.trim();
+    if(counts.get(mod.object.toUpperCase())!>1&&implicit)mod.object=mod.object.replace(/\.rel$/i,'_'+createHash('sha256').update(mod.source).digest('hex').slice(0,12)+'.rel');
+  });
 }
 
 function resolveRuntimePaths(
@@ -396,6 +420,8 @@ function mergeCcOptions(base?: Mz80CcOptions, override?: Mz80CcOptions): Mz80CcO
     includeDirs: override?.includeDirs ?? base?.includeDirs,
     cppArgs: override?.cppArgs ?? base?.cppArgs,
     sccArgs: override?.sccArgs ?? base?.sccArgs,
+    foreignInterfaces:override?.foreignInterfaces??base?.foreignInterfaces,
+    foreignAbi:override?.foreignAbi??base?.foreignAbi,
     startup: override?.startup===undefined?base?.startup:override.startup===false?false:{...(base?.startup||{}),...override.startup},
   };
 }
@@ -426,6 +452,7 @@ function applyBuildOverrides(
         tempDir: mergedCc.tempDir ? path.resolve(configDir, mergedCc.tempDir) : undefined,
         includeDirs: (mergedCc.includeDirs ?? []).map((entry) => path.resolve(configDir, entry)),
         libraries: (mergedCc.libraries ?? []).map((entry) => path.resolve(configDir, entry)),
+        foreignInterfaces:(mergedCc.foreignInterfaces??[]).map(entry=>path.resolve(configDir,entry)),
       }
       : undefined,
   };

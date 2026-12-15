@@ -18,17 +18,38 @@ const runtimeArtifacts_1 = require("./runtimeArtifacts");
 const translateAsm_1 = require("./translateAsm");
 const abiLinkCheck_1 = require("./abiLinkCheck");
 const tsCompilerAdapter_1 = require("./tsCompilerAdapter");
+const foreignProgram_1 = require("./foreignProgram");
 var compilerAdapter_2 = require("./compilerAdapter");
 Object.defineProperty(exports, "compileSccSourceToRel", { enumerable: true, get: function () { return compilerAdapter_2.compileSccSourceToRel; } });
 function compileSccProgram(logger, opts, deps = {}) {
     const assembleFile = deps.assembleFile ?? assembler_1.assemble;
     const linkFiles = deps.linkFiles ?? core_1.link;
-    const compilerAdapter = deps.compilerAdapter ?? new compilerAdapter_1.ExternalSccCompilerAdapter({
+    const baseAdapter = deps.compilerAdapter ?? (opts.compiler === 'ts' ? new tsCompilerAdapter_1.TsSccCompilerAdapter({ abi: opts.tsAbi, integerModel: opts.integerModel }) : new compilerAdapter_1.ExternalSccCompilerAdapter({
         dcppPath: opts.dcppPath,
         sccz80Path: opts.sccz80Path,
         toolMode: opts.toolMode,
         assembleFile,
-    });
+        foreignAbi: opts.foreignAbi,
+    }));
+    if (opts.compiler !== undefined && !['ts', 'sccz80'].includes(opts.compiler))
+        throw new Error('Unknown C compiler');
+    if (opts.foreignAbi && baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter)
+        throw new Error('foreignAbi requires external compiler');
+    if ((opts.integerModel || opts.tsAbi) && !(baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter))
+        throw new Error('TS ABI/integer model requires TS compiler');
+    if (opts.foreignInterfaces?.length && !(baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter))
+        throw new Error('foreignInterfaces require TS compiler');
+    if (opts.foreignInterfaces?.length && baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter && baseAdapter.configuredForeignInterfaces.length)
+        throw new Error('Configure foreignInterfaces on the program or adapter, not both');
+    const interfaces = (0, foreignProgram_1.loadForeignInterfaces)(opts.foreignInterfaces ?? (baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter ? baseAdapter.configuredForeignInterfaces : []));
+    if (opts.inputFiles !== undefined && (!Array.isArray(opts.inputFiles) || opts.inputFiles.some(file => typeof file !== 'string' || !file.trim())))
+        throw new Error('inputFiles must be an array of C translation units');
+    const inputs = [opts.inputFile, ...(opts.inputFiles ?? [])].map(file => node_path_1.default.resolve(file));
+    if (new Set(inputs.map(file => file.toUpperCase())).size !== inputs.length)
+        throw new Error('Duplicate C translation unit');
+    if (inputs.length > 1 && (!(baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter) || baseAdapter.abiProfile === 'ts-static-frame'))
+        throw new Error('Multiple C translation units require ts-internal');
+    const compilerAdapter = baseAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter && (interfaces.length || inputs.length > 1) ? baseAdapter.withForeignInterfaces(interfaces) : baseAdapter;
     if (opts.runtime && (0, runtime_1.normalizeBundledRuntime)(opts.runtime).features?.length && !(compilerAdapter instanceof tsCompilerAdapter_1.TsSccCompilerAdapter)) {
         throw new Error("Numeric runtime features require the TS compiler");
     }
@@ -45,8 +66,8 @@ function compileSccProgram(logger, opts, deps = {}) {
     let runtimeRelFile;
     try {
         const runtimeDefines = opts.runtime ? (0, runtime_1.getBundledRuntimeDefines)(opts.runtime) : undefined;
-        const compiled = (0, compilerAdapter_1.compileSccSourceToRel)(logger, {
-            inputFile: opts.inputFile,
+        const compiledUnits = inputs.map(inputFile => (0, compilerAdapter_1.compileSccSourceToRel)(logger, {
+            inputFile,
             includeDirs: opts.includeDirs,
             cppArgs: opts.cppArgs,
             sccArgs: opts.sccArgs,
@@ -58,7 +79,8 @@ function compileSccProgram(logger, opts, deps = {}) {
             bundledIncludeDirs: opts.runtime ? (0, runtime_1.getBundledRuntimeIncludeDirs)(opts.runtime) : [],
             runtimeFeatures: opts.runtime ? (0, runtime_1.normalizeBundledRuntime)(opts.runtime).features : [],
             startupEntry: configured ? (opts.startup && opts.startup.entry) || "main" : undefined,
-        }, compilerAdapter);
+        }, compilerAdapter));
+        const compiled = compiledUnits[0];
         const linkInputs = [];
         let requiredSymbols;
         if (opts.runtime) {
@@ -75,8 +97,9 @@ function compileSccProgram(logger, opts, deps = {}) {
                 requiredSymbols = artifacts.requiredSymbols;
             }
         }
-        linkInputs.push(compiled.relFile, ...(opts.libraries ?? []).map((entry) => node_path_1.default.resolve(entry)));
+        linkInputs.push(...compiledUnits.map(unit => unit.relFile), ...new Set([...(opts.libraries ?? []).map((entry) => node_path_1.default.resolve(entry)), ...(0, foreignProgram_1.foreignObjectFiles)(interfaces)]));
         (0, abiLinkCheck_1.validateTsAbiLinkInputs)(linkInputs);
+        (0, foreignProgram_1.validateForeignLinkInputs)(linkInputs, interfaces, { memory: opts.memory });
         linkFiles(linkInputs, node_path_1.default.resolve(opts.outputFile), {
             verbose: opts.verbose,
             map: opts.map,
@@ -96,6 +119,7 @@ function compileSccProgram(logger, opts, deps = {}) {
         return {
             outputFile: node_path_1.default.resolve(opts.outputFile),
             relFile: compiled.relFile,
+            relFiles: compiledUnits.map(unit => unit.relFile),
             runtimeRelFile,
             tempDir,
         };

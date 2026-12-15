@@ -119,9 +119,23 @@ function verifyIntegerCompiler(runtime) {
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 }
 
+function verifyForeignCompiler(runtime) {
+  const api=require(path.join(runtime,'c-compiler')),core=require(path.join(runtime,'core')),{assemble}=require(path.join(runtime,'assembler'));
+  const {createSuite}=require('../packages/c-compiler/tools/foreign-platform-cases.cjs');
+  const suite=createSuite({api,core,assemble,fixtureRoot:path.resolve(__dirname,'../packages/c-compiler/src/scc/__tests__/fixtures/foreign')});
+  const directory=fs.mkdtempSync(path.join(os.tmpdir(),'mz80-vsix-foreign-'));let count=0;
+  try {
+    for(const integerModel of ['legacy16','c89-16'])for(const abi of ['ts-internal','ts-static-frame'])for(const features of [[],['fixed','bcd','float']]){
+      suite.executeHost(suite.buildCase({directory:path.join(directory,String(count++)),integerModel,abi,features}));
+    }
+    console.log('[vsix] packaged A4 bridges/data/callbacks/numeric passed 8 CP/M cases');
+  } finally {fs.rmSync(directory,{recursive:true,force:true});}
+}
+
 async function main() {
   const runtime = path.join(extensionRoot, "server", "node_modules", "@mz80");
   verifyIntegerCompiler(runtime);
+  verifyForeignCompiler(runtime);
   await verifyLsp(path.join(runtime, "lsp", "dist", "index.js"));
   await smokeDap(path.join(runtime, "cli", "dist", "index.js"), extensionRoot);
   console.log("[vsix] packaged LSP diagnostics/semantic tokens and DAP initialization are valid");

@@ -1,5 +1,6 @@
 import { assemble } from "@mz80/assembler";
 import { Logger } from "@mz80/core";
+import { ForeignAbiProfile } from './foreignAbi';
 import { RunTool, ToolMode } from "./externalToolchain";
 type AssembleFile = typeof assemble;
 export type CompileSccSourceResult = {
@@ -9,6 +10,11 @@ export type CompileSccSourceResult = {
     asmFile: string;
     relFile: string;
     stageDir: string;
+    foreignAbi?: {
+        profile: ForeignAbiProfile;
+        metadataFile: string;
+    };
+    foreignMetadataFile?: string;
 };
 export type CompilerAdapterCompileOptions = {
     startupEntry?: string;
@@ -35,6 +41,8 @@ export type ExternalSccCompilerAdapterOptions = {
     runTool?: RunTool;
     assembleFile?: AssembleFile;
     tracePipeline?: boolean;
+    /** Explicit reference ABI import with private reference CPU helpers. */
+    foreignAbi?: ForeignAbiProfile;
 };
 export declare class ExternalSccCompilerAdapter implements CompilerAdapter {
     private readonly dcppPath;
@@ -43,6 +51,7 @@ export declare class ExternalSccCompilerAdapter implements CompilerAdapter {
     private readonly runTool;
     private readonly assembleFile;
     private readonly tracePipeline;
+    private readonly foreignAbi?;
     constructor(opts?: ExternalSccCompilerAdapterOptions);
     compileToRel(logger: Logger, opts: CompilerAdapterCompileOptions): CompileSccSourceResult;
 }

@@ -1,0 +1,13 @@
+{
+  "header":"#ifdef MZ80_INTEGER_C89_16\nunsigned short zero(void);\n#else\nint zero(void);\n#endif\nint share(int);int twice(int (*p)(int),int);int plus(int);int inbound(int (*p)(int),int);int peek(void);int weighted(int,int,int);int read_byte(char);int other(int);int nested(int);int callback_host(int (*p)(int),int);char byte_host(char);extern int imported;extern int foreign_array[];extern int *foreign_pointer;extern int local_shared;extern int local_cells[3];",
+  "units":{
+    "main.c":"#include \"foreign.h\"\nint local_shared=40;int local_cells[3];int *saved=&imported;char byte=255;int a;int b;int c;int d;int e;int f;int g;int h;int j;int k;int native_byte;int main(){int keep;keep=4321;a=zero();b=share(5);c=twice(&nested,2);d=inbound(&plus,40);e=peek();f=*saved;g=foreign_array[0];h=*foreign_pointer+keep;j=weighted(100,20,3);k=read_byte(255);native_byte=byte;return 0;}",
+    "left/worker.c":"#include \"foreign.h\"\nint other(int x){return x+20;}int callback_host(int (*p)(int),int x){int keep;keep=100;return p(x)+keep;}char byte_host(char x){return x+7;}",
+    "right/worker.c":"#include \"foreign.h\"\nint nested(int x){int keep;keep=1000+x;if(x-2)return x+keep;return twice(&other,10)+keep;}"
+  },
+  "expected":{"a":321,"b":51,"c":2069,"d":143,"e":6,"f":123,"g":5,"h":4444,"j":443,"k":65535,"native_byte":255,"shared":45},
+  "extraImports":[
+    {"local":"weighted","external":"extpair","returns":"int","params":["int","int","int"]},
+    {"local":"read_byte","external":"extbyte","returns":"int","params":["char"]}
+  ]
+}

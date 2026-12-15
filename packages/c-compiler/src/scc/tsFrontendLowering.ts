@@ -40,10 +40,10 @@ import {integerArrayElementType,resolveIntegerStaticAddress} from './integerStat
 import {FULL_RUNTIME_LIBRARY_MODULES} from './runtimeLibrary';
 import {integerHelperCode} from './integerHelpers';
 
-export function lowerSourceProgram(program: BoundProgram, moduleName: string, sourceText: string, file?: string, abi: TsAbiProfile = "ts-internal", features: NumericFeature[] = []): ProgramSpec {
+export function lowerSourceProgram(program: BoundProgram, moduleName: string, sourceText: string, file?: string, abi: TsAbiProfile = "ts-internal", features: NumericFeature[] = [], foreignOutbound: string[] = []): ProgramSpec {
   if(program.integerModel==='c89-16')materializeIntegerStaticStrings(program);
-  versionFloatFunctions(program);
-  if (abi === "ts-static-frame") validateStaticFrameProgram(program, features);
+  const renamed=versionFloatFunctions(program);
+  if (abi === "ts-static-frame") validateStaticFrameProgram(program, features, foreignOutbound.map(name=>renamed.get(name)??name));
   const definedFunctions = new Set(program.functions.map((fn) => fn.name));
   const externs = new Set<string>();
   const state: LoweringState = { nextStringId: 0, data: [], bss: [], abi, integerHelpers:new Set() };
@@ -55,6 +55,7 @@ export function lowerSourceProgram(program: BoundProgram, moduleName: string, so
     Object.values(value).forEach(collectStaticReferences);
   };
   for(const global of program.globals)collectStaticReferences(global.initializer);
+  for(const declaration of program.functionDeclarations??[])if(staticReferences.has(declaration.name)&&!definedFunctions.has(declaration.name))externs.add(declaration.name);
   for (const global of program.globals) {
     if (global.isExtern) {
       if(staticReferences.has(global.name))externs.add(global.name);
@@ -105,7 +106,7 @@ function materializeIntegerStaticStrings(program:BoundProgram):void {
   for(const global of [...program.globals])visit(global.type,global.initializer);
 }
 
-function versionFloatFunctions(program: BoundProgram): void {
+function versionFloatFunctions(program: BoundProgram): Map<string,string> {
   const definitions=new Set(program.functions.map(fn=>fn.name));
   const native=new Set(['outchar','putchar','puts','getchar','exit',...FULL_RUNTIME_LIBRARY_MODULES.flatMap(module=>module.exports),...Object.values(NUMERIC_PROVIDERS).flat()]);
   const containsFloat = (type: any, seen = new Set<string>()): boolean => {
@@ -155,9 +156,10 @@ function versionFloatFunctions(program: BoundProgram): void {
     for (const value of Object.values(node)) if (Array.isArray(value)) value.forEach(visit); else visit(value);
   };
   visit(program);
+  return renamed;
 }
 
-function validateStaticFrameProgram(program: BoundProgram, features: NumericFeature[]): void {
+function validateStaticFrameProgram(program: BoundProgram, features: NumericFeature[], foreignOutbound: string[] = []): void {
   const bridge = new Set([
     "outchar", "putchar", "puts", "getchar", "exit",
     "strlen", "memcmp", "memcpy", "memmove", "memset", "strcmp", "strcoll", "strxfrm",
@@ -169,6 +171,7 @@ function validateStaticFrameProgram(program: BoundProgram, features: NumericFeat
   ]);
   const functions = new Map(program.functions.map((fn) => [fn.name, fn]));
   for (const feature of requireNumericFeatures(features)) for (const symbol of NUMERIC_PROVIDERS[feature]) bridge.add(symbol);
+  foreignOutbound.forEach(name=>bridge.add(name));
   const edges = new Map<string, Set<string>>();
   const fail = (message: string): never => { throw new Error(`ts-static-frame: ${message}`); };
   for (const fn of program.functions) {
@@ -1959,6 +1962,7 @@ function lowerScalarExpr(
     case "vaEnd":
       return { kind: "const", value: 0 };
     case "functionAddress":
+      if(!definedFunctions.has(expr.name))externs.add(expr.name);
       return { kind: "dataAddress", label: expr.name };
     case "ref":
       return {

@@ -9,12 +9,12 @@ const runtimeFeatures_1 = require("./runtimeFeatures");
 const integerStaticAddress_1 = require("./integerStaticAddress");
 const runtimeLibrary_1 = require("./runtimeLibrary");
 const integerHelpers_1 = require("./integerHelpers");
-function lowerSourceProgram(program, moduleName, sourceText, file, abi = "ts-internal", features = []) {
+function lowerSourceProgram(program, moduleName, sourceText, file, abi = "ts-internal", features = [], foreignOutbound = []) {
     if (program.integerModel === 'c89-16')
         materializeIntegerStaticStrings(program);
-    versionFloatFunctions(program);
+    const renamed = versionFloatFunctions(program);
     if (abi === "ts-static-frame")
-        validateStaticFrameProgram(program, features);
+        validateStaticFrameProgram(program, features, foreignOutbound.map(name => renamed.get(name) ?? name));
     const definedFunctions = new Set(program.functions.map((fn) => fn.name));
     const externs = new Set();
     const state = { nextStringId: 0, data: [], bss: [], abi, integerHelpers: new Set() };
@@ -29,6 +29,9 @@ function lowerSourceProgram(program, moduleName, sourceText, file, abi = "ts-int
     };
     for (const global of program.globals)
         collectStaticReferences(global.initializer);
+    for (const declaration of program.functionDeclarations ?? [])
+        if (staticReferences.has(declaration.name) && !definedFunctions.has(declaration.name))
+            externs.add(declaration.name);
     for (const global of program.globals) {
         if (global.isExtern) {
             if (staticReferences.has(global.name))
@@ -163,8 +166,9 @@ function versionFloatFunctions(program) {
                 visit(value);
     };
     visit(program);
+    return renamed;
 }
-function validateStaticFrameProgram(program, features) {
+function validateStaticFrameProgram(program, features, foreignOutbound = []) {
     const bridge = new Set([
         "outchar", "putchar", "puts", "getchar", "exit",
         "strlen", "memcmp", "memcpy", "memmove", "memset", "strcmp", "strcoll", "strxfrm",
@@ -178,6 +182,7 @@ function validateStaticFrameProgram(program, features) {
     for (const feature of (0, runtimeFeatures_1.requireNumericFeatures)(features))
         for (const symbol of runtimeFeatures_1.NUMERIC_PROVIDERS[feature])
             bridge.add(symbol);
+    foreignOutbound.forEach(name => bridge.add(name));
     const edges = new Map();
     const fail = (message) => { throw new Error(`ts-static-frame: ${message}`); };
     for (const fn of program.functions) {
@@ -1566,6 +1571,8 @@ function lowerScalarExpr(expr, externs, definedFunctions, sourceText, state, fun
         case "vaEnd":
             return { kind: "const", value: 0 };
         case "functionAddress":
+            if (!definedFunctions.has(expr.name))
+                externs.add(expr.name);
             return { kind: "dataAddress", label: expr.name };
         case "ref":
             return {

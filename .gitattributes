@@ -1,0 +1,3 @@
+# Hash-locked, text-form A4 assets must survive Windows/Linux checkouts unchanged.
+packages/c-compiler/src/scc/runtime/foreign/** text eol=lf
+packages/c-compiler/src/scc/__tests__/fixtures/foreign/** text eol=lf

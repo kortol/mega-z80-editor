@@ -1,5 +1,6 @@
 import { Logger, LinkMemoryLayout } from "@mz80/core";
 import { RuntimeStartupOptions } from "@mz80/c-compiler";
+import { ForeignAbiProfile } from '@mz80/c-compiler';
 import { RuntimeSelection, ToolMode } from "@mz80/c-compiler";
 export type Mz80AsOptions = {
     relVersion?: number | string;
@@ -33,6 +34,8 @@ export type Mz80CcOptions = {
     compiler?: "sccz80" | "ts";
     tsAbi?: "internal" | "static-frame";
     integerModel?: "legacy16" | "c89-16";
+    foreignInterfaces?: string[];
+    foreignAbi?: ForeignAbiProfile;
     runtime?: RuntimeSelection;
     libraries?: string[];
     includeDirs?: string[];

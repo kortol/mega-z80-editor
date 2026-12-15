@@ -17,8 +17,14 @@ export { BUNDLED_RUNTIME_PLATFORMS, BUNDLED_RUNTIME_PROFILES, MSX_RUNTIME_EXIT_M
 export { SCC_LIBRARY_PRESETS } from "./scc/libraryPresets";
 export { ExternalSccCompilerAdapter } from "./scc/compilerAdapter";
 export { TsSccCompilerAdapter } from "./scc/tsCompilerAdapter";
+export type {TsSccCompilerAdapterOptions} from './scc/tsCompilerAdapter';
 export { validateTsAbiLinkInputs } from "./scc/abiLinkCheck";
 export { safeRmDir } from "./scc/externalToolchain";
 export type { ToolMode } from "./scc/externalToolchain";
+export {FOREIGN_ABI_PROFILE,FOREIGN_HELPERS,getForeignReferenceLock,verifyForeignReferenceToolchain,validateForeignInterface,readForeignInterface,verifyNativeForeignObject,prepareForeignSccAsm} from './scc/foreignAbi';
+export type {ForeignAbiProfile,ForeignReferenceLock,ForeignInterfaceSpec,ForeignFunctionInterface,ForeignDataInterface,ForeignValueType,PreparedForeignAsm} from './scc/foreignAbi';
+export {loadForeignInterfaces,foreignObjectFiles,validateForeignLinkInputs,createSccArchive} from './scc/foreignProgram';
+export type {ForeignInterfaceInput} from './scc/foreignProgram';
+export type {ForeignUnitMetadata,ForeignUnitBinding} from './scc/foreignBridges';
 export { compileCFile, compileCSource } from "./publicApi";
 export type { CompileCFileOptions, CompileCSourceOptions } from "./publicApi";

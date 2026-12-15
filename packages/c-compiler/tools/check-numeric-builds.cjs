@@ -67,6 +67,9 @@ try {
     fs.copyFileSync(path.join(root,'tools','numeric-pack-probe.cjs'),path.join(install,'probe.cjs'));
     fs.copyFileSync(path.join(root,'docs','examples','numeric-probe.c'),path.join(install,'numeric-probe.c'));
     execFileSync(process.execPath,[path.join(install,'probe.cjs'),modules],{cwd:install,stdio:'inherit',timeout:120000});
+    for(const file of ['foreign-platform-pack-probe.cjs','foreign-platform-cases.cjs'])fs.copyFileSync(path.join(root,'tools',file),path.join(install,file));
+    fs.cpSync(path.join(root,'src/scc/__tests__/fixtures/foreign'),path.join(install,'foreign-fixtures'),{recursive:true});
+    execFileSync(process.execPath,[path.join(install,'foreign-platform-pack-probe.cjs'),modules],{cwd:install,stdio:'inherit',timeout:120000});
     // Rebuild all runtime artifacts from a real source tree that physically
     // contains only the selected numeric modules. No live checkout is moved.
     for(const entry of fs.readdirSync(path.join(root,'dist'))){

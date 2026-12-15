@@ -2,6 +2,7 @@ import path from "node:path";
 import { Logger } from "@mz80/core";
 import { buildSccLibrary } from "./scc/buildLibrary";
 import { resolveSccLibraryPreset, SccLibraryPresetName } from "./scc/libraryPresets";
+import {ForeignAbiProfile} from './scc/foreignAbi';
 
 export type SccLibCliOptions = {
   include?: string[];
@@ -14,6 +15,7 @@ export type SccLibCliOptions = {
   verbose?: boolean;
   wsl?: boolean;
   preset?: SccLibraryPresetName;
+  foreignAbi?:ForeignAbiProfile;
 };
 
 export function buildSccLibraryArchive(
@@ -30,6 +32,7 @@ export function buildSccLibraryArchive(
     : inputFiles.map((file) => path.resolve(file));
   buildSccLibrary(logger, {
     outputFile: path.resolve(outputFile),
+    foreignAbi:opts.foreignAbi,
     inputFiles: resolvedInputs,
     includeDirs: opts.include ?? [],
     cppArgs: opts.cppArg ?? [],

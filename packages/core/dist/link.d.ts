@@ -1,3 +1,4 @@
+import { RelModule } from "./linker/core/types";
 import { LinkMemoryLayout } from "./linker/memoryLayout";
 export declare function link(inputFiles: string[], outputFile: string, opts: {
     verbose?: boolean;
@@ -16,3 +17,10 @@ export declare function link(inputFiles: string[], outputFile: string, opts: {
     requireSymbols?: string[];
     memory?: LinkMemoryLayout;
 }): void;
+export type ResolvedLinkInput = {
+    file: string;
+    member?: string;
+    module: RelModule;
+};
+/** The same lazy archive selection used by link(), without writing artifacts. */
+export declare function resolveLinkInputs(files: string[]): ResolvedLinkInput[];

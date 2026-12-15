@@ -1,6 +1,11 @@
 import { parseProgram } from "../tsFrontendParser";
 
 describe("tsFrontendParser", () => {
+  test('retains foreign prototypes and definitions whose names begin with int',()=>{
+    const program=parseProgram('int integer_source(int);int internal_value(int x){return x;}int main(){return 0;}',undefined,{retainPrototypes:true});
+    expect(program.functionDeclarations?.map(fn=>fn.name)).toEqual(['integer_source']);
+    expect(program.functions.map(fn=>fn.name)).toEqual(['internal_value','main']);
+  });
   test("keeps operators within subscript expressions below the outer comparison", () => {
     const program = parseProgram("int f(char *value,int count){return value[count-1]>=128;}\n");
     expect(program.functions[0].body.statements[0]).toMatchObject({

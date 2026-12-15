@@ -14,11 +14,13 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.TextRelAdapter = exports.emitRelV2 = exports.buildRelFile = exports.RelBuilder = exports.resolveExamplesRepoDir = exports.resolveExamplesPath = exports.EXAMPLES_REPO_NAME = exports.decodeOne = exports.runRemoteScript = exports.runRemoteRepl = exports.DebugRpcClient = exports.dbgBinary = exports.Z80DebugCore = exports.loadArchiveFile = exports.createArchive = exports.parseRelFile = exports.memoryAddress = exports.normalizeMemoryLayout = exports.link = exports.createLogger = void 0;
+exports.TextRelAdapter = exports.emitRelV2 = exports.buildRelFile = exports.RelBuilder = exports.resolveExamplesRepoDir = exports.resolveExamplesPath = exports.EXAMPLES_REPO_NAME = exports.decodeOne = exports.runRemoteScript = exports.runRemoteRepl = exports.DebugRpcClient = exports.dbgBinary = exports.Z80DebugCore = exports.loadArchiveFile = exports.createArchive = exports.parseRelFile = exports.memoryAddress = exports.normalizeMemoryLayout = exports.resolveLinkInputs = exports.link = exports.createLogger = void 0;
 var logger_1 = require("./logger");
 Object.defineProperty(exports, "createLogger", { enumerable: true, get: function () { return logger_1.createLogger; } });
 var link_1 = require("./link");
 Object.defineProperty(exports, "link", { enumerable: true, get: function () { return link_1.link; } });
+var link_2 = require("./link");
+Object.defineProperty(exports, "resolveLinkInputs", { enumerable: true, get: function () { return link_2.resolveLinkInputs; } });
 var memoryLayout_1 = require("./linker/memoryLayout");
 Object.defineProperty(exports, "normalizeMemoryLayout", { enumerable: true, get: function () { return memoryLayout_1.normalizeMemoryLayout; } });
 Object.defineProperty(exports, "memoryAddress", { enumerable: true, get: function () { return memoryLayout_1.memoryAddress; } });

@@ -10,11 +10,14 @@ import {
   ExternalSccCompilerAdapter,
   ExternalSccCompilerAdapterOptions,
 } from "./compilerAdapter";
+import {ForeignAbiProfile} from './foreignAbi';
+import {createSccArchive} from './foreignProgram';
 type ArchiveFiles = typeof createArchive;
 
 export type BuildSccLibraryOptions = {
   outputFile: string;
   inputFiles: string[];
+  foreignAbi?:ForeignAbiProfile;
   includeDirs?: string[];
   cppArgs?: string[];
   sccArgs?: string[];
@@ -36,11 +39,12 @@ export function buildSccLibrary(
   opts: BuildSccLibraryOptions,
   deps: BuildDeps = {},
 ): { archivePath: string; relFiles: string[]; tempDir: string } {
-  const archiveFiles = deps.archiveFiles ?? createArchive;
+  const archiveFiles = deps.archiveFiles ?? createSccArchive;
   const compilerAdapter = deps.compilerAdapter ?? new ExternalSccCompilerAdapter({
     dcppPath: opts.dcppPath,
     sccz80Path: opts.sccz80Path,
     toolMode: opts.toolMode,
+    foreignAbi:opts.foreignAbi,
   });
   const tempDir = opts.tempDir
     ? path.resolve(opts.tempDir)
@@ -50,10 +54,10 @@ export function buildSccLibrary(
 
   const relFiles: string[] = [];
   try {
-    for (const inputFile of opts.inputFiles) {
+    for (const [index,inputFile] of opts.inputFiles.entries()) {
       const compiled = compilerAdapter.compileToRel(logger, {
         inputFile,
-        tempDir,
+        tempDir:opts.foreignAbi?path.join(tempDir,'unit-'+index):tempDir,
         includeDirs: opts.includeDirs,
         cppArgs: opts.cppArgs,
         sccArgs: opts.sccArgs,

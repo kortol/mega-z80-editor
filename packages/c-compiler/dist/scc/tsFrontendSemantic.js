@@ -40,12 +40,10 @@ function analyzeProgram(program, sourceText, file, options = {}) {
     const definedFunctionNames = new Set();
     const declaredIntegerSignatures = new Map();
     for (const fn of program.functionDeclarations ?? []) {
-        if (program.integerModel === 'c89-16') {
-            const key = (0, integerTypeIdentity_1.integerSignatureKey)(fn), previous = declaredIntegerSignatures.get(fn.name);
-            if (previous && previous !== key)
-                throw new Error(`C1 conflicting prototypes for '${fn.name}'`);
-            declaredIntegerSignatures.set(fn.name, key);
-        }
+        const key = (0, integerTypeIdentity_1.integerSignatureKey)(fn), previous = declaredIntegerSignatures.get(fn.name);
+        if (previous && previous !== key)
+            throw new Error(`${program.integerModel === 'c89-16' ? 'C1' : 'TS'} conflicting prototypes for '${fn.name}'`);
+        declaredIntegerSignatures.set(fn.name, key);
         functionSymbols.set(fn.name, { kind: "function", name: fn.name, returnType: toSemanticType(fn.returnType), params: fn.params.map(param => toSemanticType(param.type)), ...(fn.isVariadic ? { isVariadic: true } : {}) });
     }
     for (const fn of program.functions) {
@@ -75,7 +73,7 @@ function analyzeProgram(program, sourceText, file, options = {}) {
         (0, integerInitializers_1.validateIntegerInitializers)(program, expr => getSourceExprStorageBytes(expr, { entries: new Map(globals.map(global => [global.name, global])) }, functionSymbols, '__global__', sourceText, file));
     const result = {
         kind: "boundProgram",
-        ...(program.integerModel === 'c89-16' ? { functionDeclarations: [...functionSymbols.values()] } : {}),
+        functionDeclarations: [...functionSymbols.values()],
         ...(program.integerModel ? { integerModel: program.integerModel } : {}),
         globals,
         functions: program.functions.map((fn) => analyzeFunction(fn, globals, functionSymbols, sourceText, file)),

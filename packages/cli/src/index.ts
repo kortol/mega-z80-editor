@@ -27,6 +27,8 @@ function validateConfig(cfg: Mz80Config): { valid: boolean; errors: string[] } {
   const errors: string[] = [];
   for(const [where,cc] of [['cc',cfg.cc] as const,...Object.entries(cfg.targets??{}).map(([name,target])=>[`targets.${name}.cc`,target.cc] as const)]) {
     if(cc?.integerModel!==undefined&&!['legacy16','c89-16'].includes(cc.integerModel))errors.push(`${where}.integerModel must be legacy16 | c89-16`);
+    if(cc?.foreignInterfaces!==undefined&&(!Array.isArray(cc.foreignInterfaces)||cc.foreignInterfaces.some(file=>typeof file!=='string'||!file.trim())))errors.push(`${where}.foreignInterfaces must be an array of manifest paths`);
+    if(cc?.foreignAbi!==undefined&&cc.foreignAbi!=='z80scc-096-sp-v1')errors.push(`${where}.foreignAbi must be z80scc-096-sp-v1`);
   }
   const as = cfg.as;
   const link = cfg.link;
@@ -110,7 +112,8 @@ function validateConfig(cfg: Mz80Config): { valid: boolean; errors: string[] } {
 // P1 assembler / linker を import
 import { assemble } from "@mz80/assembler";
 import { compileSccProgramFromCli } from "./cli/mz80-cc";
-import { createArchive, link } from "@mz80/core";
+import { link } from "@mz80/core";
+import {createSccArchive} from '@mz80/c-compiler';
 import { dbgBinary } from "./cli/mz80-dbg";
 import { dbgRemote } from "./cli/mz80-dbg-remote";
 import { dap } from "./cli/mz80-dap";
@@ -216,6 +219,9 @@ program
   .option("--compiler <kind>", "Compiler backend: sccz80 | ts", "sccz80")
   .option("--target-config <path>", "JSON file containing memory layout and startup options")
   .option("--integer-model <model>", "Integer model: legacy16 | c89-16 (8/16-bit integers, requires TS)")
+  .option('--foreign-interface <path>', 'Add a managed foreign interface manifest (TS)',collect,[])
+  .option('--foreign-abi <profile>', 'Reference ABI profile for external Small-C')
+  .option('--source <path>', 'Add a TS C translation unit',collect,[])
   .option("--ts-abi <profile>", "TS ABI: internal | static-frame (requires --compiler ts)")
   .option("--runtime <name>", `Bundled runtime to link (${SCC_RUNTIME_NAMES.join(", ")})`)
   .option("--runtime-platform <platform>", "Runtime platform: cpm | msx-bios | raw")
@@ -261,6 +267,9 @@ program
         targetConfig: opts.targetConfig,
         tsAbi: opts.tsAbi,
         integerModel: opts.integerModel,
+        foreignInterface:opts.foreignInterface,
+        foreignAbi:opts.foreignAbi,
+        source:opts.source,
         runtime,
         library: opts.library,
         include: opts.include,
@@ -302,7 +311,7 @@ program
         : "normal";
     const logger = createLogger(logLevel);
     try {
-      createArchive(inputs.map((file: string) => path.resolve(file)), path.resolve(output));
+      createSccArchive(inputs.map((file: string) => path.resolve(file)), path.resolve(output));
     } catch (err: any) {
       logger.error(`Failed to create archive: ${err?.message ?? err}`);
       process.exit(1);
@@ -312,6 +321,7 @@ program
 program
   .command("scc-lib <output> <inputs...>")
   .description("Build an mz80 archive from Small-C library sources via dcpp + sccz80")
+  .option('--foreign-abi <profile>', 'Reference ABI profile with private helpers and archive metadata')
   .option("--preset <name>", `Use a bundled source preset (${Object.keys(SCC_LIBRARY_PRESETS).join(", ")})`)
   .option("-I, --include <dir>", "Add include directory for dcpp", collect, [])
   .option("--cpp-arg <arg>", "Pass a raw argument to dcpp", collect, [])
@@ -332,6 +342,7 @@ program
     const logger = createLogger(logLevel);
     try {
       buildSccLibraryArchive(logger, output, inputs, {
+        foreignAbi:opts.foreignAbi,
         include: opts.include,
         preset: opts.preset,
         cppArg: opts.cppArg,
@@ -358,6 +369,8 @@ program
   .option("--runtime-profile <profile>", "Override runtime profile: lite | full")
   .option("--runtime-exit <mode>", "Override MSX exit mode: halt | return")
   .option("--library <path>", "Override link archive input", collect, [])
+  .option('--foreign-interface <path>', 'Override managed foreign manifests (relative to current directory)',collect,[])
+  .option('--foreign-abi <profile>', 'Override external Small-C reference ABI')
   .option("-I, --include <dir>", "Override include directory for dcpp", collect, [])
   .option("--cpp-arg <arg>", "Override raw dcpp argument", collect, [])
   .option("--scc-arg <arg>", "Override raw sccz80 argument", collect, [])
@@ -395,6 +408,8 @@ program
         runtime: resolveRuntimeOptions(opts),
         libraries: opts.library?.length ? opts.library : undefined,
         cc: {
+          foreignInterfaces:opts.foreignInterface?.length?opts.foreignInterface.map((file:string)=>path.resolve(file)):undefined,
+          foreignAbi:opts.foreignAbi,
           includeDirs: opts.include?.length ? opts.include : undefined,
           cppArgs: opts.cppArg?.length ? opts.cppArg : undefined,
           sccArgs: opts.sccArg?.length ? opts.sccArg : undefined,

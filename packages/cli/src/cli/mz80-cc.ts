@@ -5,6 +5,7 @@ import { compileSccProgram, RuntimeSelection } from "@mz80/c-compiler";
 import { ExternalSccCompilerAdapter, TsSccCompilerAdapter } from "@mz80/c-compiler";
 import type { LinkMemoryLayout } from "@mz80/core";
 import type { RuntimeStartupOptions } from "@mz80/c-compiler";
+import type {ForeignAbiProfile} from '@mz80/c-compiler';
 
 export type Mz80CcCompilerKind = "sccz80" | "ts";
 
@@ -15,6 +16,9 @@ export type Mz80CcCliOptions = {
   compiler?: Mz80CcCompilerKind;
   tsAbi?: "internal" | "static-frame";
   integerModel?: "legacy16" | "c89-16";
+  foreignInterface?:string[];
+  foreignAbi?:ForeignAbiProfile;
+  source?:string[];
   runtime?: RuntimeSelection;
   library?: string[];
   include?: string[];
@@ -59,9 +63,13 @@ export function compileSccProgramFromCli(
       dcppPath: opts.dcpp,
       sccz80Path: opts.sccz80,
       toolMode: opts.wsl ? "wsl" : "host",
+      foreignAbi:opts.foreignAbi,
     });
   compileSccProgram(logger, {
     inputFile: path.resolve(inputFile),
+    inputFiles:opts.source,
+    foreignInterfaces:opts.foreignInterface,
+    foreignAbi:opts.foreignAbi,
     outputFile: resolvedOutput,
     includeDirs: opts.include ?? [],
     cppArgs: opts.cppArg ?? [],

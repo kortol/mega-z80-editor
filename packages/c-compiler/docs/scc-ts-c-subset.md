@@ -207,8 +207,9 @@ Matrix notes:
   の対象外である。function-returning-function は C の不正宣言として診断を維持する。VLA は未対応であり、
   固定長 3-D+ array は `T05` の対象として実装済みである。
 - `E07` の aggregate compare/truthiness は C の不正操作であり、実装対象ではない。診断テストを維持する。
-- Small-C external object interoperability と register preservation は、[binary ABI](scc-ts-binary-abi.md)
-  の external compatibility boundary として `P` / `N` のままである。internal TS ABI の完了率には含めない。
+- Small-C external object interoperability は、[binary ABI](scc-ts-binary-abi.md)
+  の別境界として管理する。A4の固定profile `z80scc-096-sp-v1`はS、Small-C一般はP、未対応profileはN。
+  [Slice 4監査](scc-external-slice4-audit.md)を参照。internal TS ABI の完了率には含めない。
 
 repository 再編成、非リエントラント ABI、heap、library、fixed point / BCD、IEEE float の次期 task は
 [Feature Plan](scc-feature-plan.md) を参照する。新規 C language feature はこの matrix に `P` として追加してから着手する。

@@ -7,15 +7,16 @@ exports.buildSccLibrary = buildSccLibrary;
 const node_fs_1 = __importDefault(require("node:fs"));
 const node_os_1 = __importDefault(require("node:os"));
 const node_path_1 = __importDefault(require("node:path"));
-const core_1 = require("@mz80/core");
 const externalToolchain_1 = require("./externalToolchain");
 const compilerAdapter_1 = require("./compilerAdapter");
+const foreignProgram_1 = require("./foreignProgram");
 function buildSccLibrary(logger, opts, deps = {}) {
-    const archiveFiles = deps.archiveFiles ?? core_1.createArchive;
+    const archiveFiles = deps.archiveFiles ?? foreignProgram_1.createSccArchive;
     const compilerAdapter = deps.compilerAdapter ?? new compilerAdapter_1.ExternalSccCompilerAdapter({
         dcppPath: opts.dcppPath,
         sccz80Path: opts.sccz80Path,
         toolMode: opts.toolMode,
+        foreignAbi: opts.foreignAbi,
     });
     const tempDir = opts.tempDir
         ? node_path_1.default.resolve(opts.tempDir)
@@ -23,10 +24,10 @@ function buildSccLibrary(logger, opts, deps = {}) {
     node_fs_1.default.mkdirSync(tempDir, { recursive: true });
     const relFiles = [];
     try {
-        for (const inputFile of opts.inputFiles) {
+        for (const [index, inputFile] of opts.inputFiles.entries()) {
             const compiled = compilerAdapter.compileToRel(logger, {
                 inputFile,
-                tempDir,
+                tempDir: opts.foreignAbi ? node_path_1.default.join(tempDir, 'unit-' + index) : tempDir,
                 includeDirs: opts.includeDirs,
                 cppArgs: opts.cppArgs,
                 sccArgs: opts.sccArgs,

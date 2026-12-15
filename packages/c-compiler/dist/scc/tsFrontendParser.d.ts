@@ -24,6 +24,7 @@ type ParseContext = {
 export declare function parseProgram(sourceText: string, file?: string, options?: {
     floatEnabled?: boolean;
     integerModel?: IntegerModel;
+    retainPrototypes?: boolean;
 }): SourceProgram;
 export declare function stripLineComments(sourceText: string): string;
 export declare function parseExpression(...args: Parameters<typeof parseExpressionCore>): SourceExpr;

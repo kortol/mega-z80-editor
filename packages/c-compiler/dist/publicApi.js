@@ -9,9 +9,10 @@ const node_fs_1 = __importDefault(require("node:fs"));
 const node_path_1 = __importDefault(require("node:path"));
 const tsCompilerAdapter_1 = require("./scc/tsCompilerAdapter");
 const runtime_1 = require("./scc/runtime");
+const foreignProgram_1 = require("./scc/foreignProgram");
 function compileCFile(logger, options) {
     const runtime = { platform: "raw", profile: "lite", features: options.features };
-    return new tsCompilerAdapter_1.TsSccCompilerAdapter({ abi: options.abi }).compileToRel(logger, {
+    return new tsCompilerAdapter_1.TsSccCompilerAdapter({ abi: options.abi, integerModel: options.integerModel, foreignInterfaces: (0, foreignProgram_1.loadForeignInterfaces)(options.foreignInterfaces), foreignMode: options.foreignMode }).compileToRel(logger, {
         ...options,
         ...(options.features !== undefined ? {
             runtimeFeatures: options.features,

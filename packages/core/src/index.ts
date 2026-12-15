@@ -31,6 +31,8 @@ export interface ToolchainDrivers {
 export { createLogger } from "./logger";
 export type { Logger } from "./logger";
 export { link } from "./link";
+export {resolveLinkInputs} from './link';
+export type {ResolvedLinkInput} from './link';
 export { normalizeMemoryLayout, memoryAddress } from "./linker/memoryLayout";
 export type { LinkMemoryLayout, MemoryLayoutReport, NormalizedMemoryLayout } from "./linker/memoryLayout";
 export { parseRelFile } from "./linker/core/parser";

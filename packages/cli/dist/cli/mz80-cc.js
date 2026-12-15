@@ -29,9 +29,13 @@ function compileSccProgramFromCli(logger, inputFile, outputFile, opts) {
             dcppPath: opts.dcpp,
             sccz80Path: opts.sccz80,
             toolMode: opts.wsl ? "wsl" : "host",
+            foreignAbi: opts.foreignAbi,
         });
     (0, c_compiler_1.compileSccProgram)(logger, {
         inputFile: node_path_1.default.resolve(inputFile),
+        inputFiles: opts.source,
+        foreignInterfaces: opts.foreignInterface,
+        foreignAbi: opts.foreignAbi,
         outputFile: resolvedOutput,
         includeDirs: opts.include ?? [],
         cppArgs: opts.cppArg ?? [],
