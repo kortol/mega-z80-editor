@@ -31,6 +31,9 @@
 - [scc-ts-array-element-design.md](scc-ts-array-element-design.md): fixed-size multidimensional array design
 - [scc-runtime-guide.md](scc-runtime-guide.md): multi-platform runtime configuration、ABI、library boundary、artifact
 - [scc-feature-plan.md](scc-feature-plan.md): 全体 Feature List、次期の repository 整備、ABI profile、heap、numeric / float 拡張計画
+- [scc-feature-feasibility.md](scc-feature-feasibility.md): 残作業の実現性、最小delivery、source上の前提、未決事項と調査・実行のgate
+- [scc-z80-os-references.md](scc-z80-os-references.md): 追加OSの参考資料。CP/M互換系・Unix系・GUI・機種専用OSの参照先と調査観点
+- [scc-sbc-environment-references.md](scc-sbc-environment-references.md): 将来検討用のSBC向けBIOS/monitor・FPGA Z80/JTAG参考構成。基本のdebug対象はMSX/openMSXと内蔵Z80 emulator
 - [scc-cpm-library.md](scc-cpm-library.md): external Z80SCC / Small-C 向け legacy CP/M library build
 
 対応可否は C subset matrix、internal ABI は binary ABI 文書、runtime の public surface は runtime guide を
