@@ -19,6 +19,8 @@
     "check:pack": "node scripts/check-packages.cjs",
     "check:vsix": "node scripts/check-vsix.cjs",
     "check:docs": "node scripts/check-docs.cjs",
+    "check:debug": "node scripts/check-debug-execution.cjs",
+    "check:openmsx-debug": "node scripts/check-openmsx-debug.cjs",
     "check": "pnpm run build && pnpm run typecheck && pnpm run check:versions && pnpm run check:boundaries && pnpm run check:docs && pnpm run test && pnpm run check:pack && pnpm run check:vsix",
     "mz80": "node packages/cli/dist/index.js",
     "verify:dist": "node scripts/verify-dist.cjs",

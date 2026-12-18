@@ -184,6 +184,8 @@ try {
     "const fs = require('node:fs');",
     "const path = require('node:path');",
     "const { createLogger } = require('@mz80/core');",
+    "const { OpenMsxDebugAdapter } = require('@mz80/cli/debug');",
+    "assert.equal(typeof OpenMsxDebugAdapter.launch, 'function', 'public debug adapter export');",
     "const { assemble } = require('@mz80/assembler');",
     "const { compileCFile } = require('@mz80/c-compiler');",
     "const root = process.argv[2];",

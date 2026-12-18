@@ -5,13 +5,22 @@
 各 spec には冒頭で次の 3 点を揃えています。
 
 - `Status`
-  - 現時点での扱い。今はすべて current reference として整理
+  - 現時点での扱い。現行仕様と、未実装部分を含む採用済み設計を区別
 - `Audience`
   - 主にどの実装領域の変更時に読むべきか
 - `Related`
   - 一緒に読むと前提が揃う spec
 
 ## Spec Map
+
+- [dual-debug-design.md](dual-debug-design.md)
+  - DB3/DB5/T13の採用済み設計。MSX/openMSX・内蔵Z80の基本ASM debug、3 Sliceと直接操作の監査結果
+- [dual-debug-slice1-audit.md](dual-debug-slice1-audit.md)
+  - 内蔵run/pause・RPC lifecycle・停止通知の契約とCLI/DAP実行の検証結果
+- [dual-debug-slice2-audit.md](dual-debug-slice2-audit.md)
+  - 製品openMSX adapter・XML通信・Windows helperの契約と実物21.0/C-BIOS検証
+- [openmsx-hello-rom-demo.md](openmsx-hello-rom-demo.md)
+  - Hello ROMを実際の表示windowで起動し、breakpoint/step・registerと表示を確認した記録
 
 - `node-abi-spec.md`
   - assembler 内部ノード契約

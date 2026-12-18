@@ -28,8 +28,8 @@ class Z80DebugSession {
         this.core.breakpoints.clear();
         this.breakpoints.clear();
     }
-    run(maxSteps) {
-        const first = this.stepOverCurrentBreakpointIfNeeded();
+    run(maxSteps, resumeCurrentBreakpoint = true) {
+        const first = resumeCurrentBreakpoint ? this.stepOverCurrentBreakpointIfNeeded() : null;
         if (first) {
             if (first.stopped) {
                 return {
@@ -89,7 +89,14 @@ class Z80DebugSession {
         this.core.writePort(port, value);
     }
     addBreakpoint(input) {
+        if (input.kind !== "exec" || input.condition !== undefined) {
+            throw new Error("UNSUPPORTED: only unconditional execution breakpoints are supported");
+        }
+        if (!Number.isInteger(input.addr) || input.addr < 0 || input.addr > 0xffff)
+            throw new Error("Invalid breakpoint address");
         const id = input.id ?? `bp-${this.nextBpId++}`;
+        if (this.breakpoints.has(id))
+            this.removeBreakpoint(id);
         const bp = { ...input, id };
         this.breakpoints.set(id, bp);
         this.applyBreakpoint(bp);
@@ -99,8 +106,8 @@ class Z80DebugSession {
         const bp = this.breakpoints.get(id);
         if (!bp)
             return false;
-        this.unapplyBreakpoint(bp);
         this.breakpoints.delete(id);
+        this.unapplyBreakpoint(bp);
         return true;
     }
     listBreakpoints() {
@@ -160,7 +167,10 @@ class Z80DebugSession {
     }
     unapplyBreakpoint(bp) {
         if (bp.kind === "exec") {
-            this.core.breakpoints.delete(bp.addr & 0xffff);
+            const address = bp.addr & 0xffff;
+            if (![...this.breakpoints.values()].some(other => other.kind === "exec" && other.enabled && other.addr === address)) {
+                this.core.breakpoints.delete(address);
+            }
         }
     }
     mapStopReason(res) {
@@ -169,7 +179,7 @@ class Z80DebugSession {
             const m = /at\s+([0-9A-F]{4})H/i.exec(msg);
             const addr = m ? Number.parseInt(m[1], 16) : undefined;
             const match = addr != null
-                ? [...this.breakpoints.values()].find((b) => b.kind === "exec" && (b.addr & 0xffff) === addr)
+                ? [...this.breakpoints.values()].find((b) => b.kind === "exec" && b.enabled && (b.addr & 0xffff) === addr)
                 : undefined;
             return { kind: "breakpoint", breakpointId: match?.id, address: addr, message: msg };
         }
@@ -201,7 +211,7 @@ class Z80DebugSession {
         const bp = [...this.breakpoints.values()].find((entry) => entry.kind === "exec" && entry.enabled && (entry.addr & 0xffff) === pc);
         if (!bp)
             return null;
-        this.unapplyBreakpoint(bp);
+        this.core.breakpoints.delete(pc);
         try {
             return this.core.step();
         }

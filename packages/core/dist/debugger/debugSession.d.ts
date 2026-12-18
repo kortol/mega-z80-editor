@@ -109,7 +109,7 @@ export declare class Z80DebugSession {
     private nextBpId;
     constructor(core: Z80DebugCore, sourceEntries?: SourceMapEntry[]);
     resetBreakpoints(): void;
-    run(maxSteps: number): {
+    run(maxSteps: number, resumeCurrentBreakpoint?: boolean): {
         stop: StopReason;
         history: string[];
     };

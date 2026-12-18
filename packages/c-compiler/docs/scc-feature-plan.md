@@ -1,25 +1,28 @@
 # SCC Feature Plan
 
-更新日: 2026-12-16
+更新日: 2026-12-18
 
 ## 残作業サマリー
 
 既存のC Subset・内部ABIと、採用済みの主要milestoneは完了している。
 今後は **共通設定・検証基盤 → 利用価値のある小さな拡張 → 新CPU/OS・debug接続** の順に範囲を閉じる。
-以下の提供順序は提案であり、新規候補の採用・実装開始を意味しない。
+DB3/DB5/T13の基本ASM debug MVPは[共通設計](../../../docs/spec/dual-debug-design.md)を採用した。
+内蔵制御のSlice 1とopenMSX adapter/XML/Windows helperのSlice 2を完了し、実装deliveryは2/3 Slice（66.7%）。
+証拠と制限は[Slice 1監査](../../../docs/spec/dual-debug-slice1-audit.md)・[Slice 2監査](../../../docs/spec/dual-debug-slice2-audit.md)。それ以外の提供順序は提案として扱う。
 
 基本のdebug対象は **MSXをopenMSXで動かす経路と、内蔵Z80エミュレーターで動かす経路** の2つ。
 DB1/DB3、A8/T5、DB2をこの2経路の実用性向上として検討し、必要な共通操作をDB5/T13で整理する。
 SBC＋FPGA Z80/JTAGは参考構成・将来候補とし、機材選定や実機対応を通常のdebug改善の前提にしない。
 
-全体Feature Listの集計（2026-12-16、65行）:
+全体Feature Listの集計（2026-12-18、65行）:
 
 | 区分 | 行数 | 残分の扱い |
 | --- | ---: | --- |
 | 完了 | 14 | C0/C1/C3、A0/A4/A6、R0/H1/L1、N1/F1、T0/T2/T3。各契約の完了を維持 |
 | 限定MVP完了 | 1 | A1.1は100%。A1.2～1.4は別の拡張として未着手 |
 | 一部実装済み | 1 | F2の専用buffer変換は完了。`%f`とdouble/promotion契約が残る |
-| 候補 | 34 | 採否、最小subset、依存、実物検証方法を決める |
+| 進行中 | 3 | DB3/DB5/T13の基本ASM debug MVP。Slice 1/2完了、残り1 Slice |
+| 候補 | 31 | 採否、最小subset、依存、実物検証方法を決める |
 | 保留 | 11 | 前提機能または利用目的が定まってから再評価 |
 | 他項目へ統合 | 1 | N2はN1へ統合済み |
 | 現行対象外 | 3 | C9/L6/L7。採用する場合は独立proposal |
@@ -168,7 +171,7 @@ binary ABI、runtime guide、実行証跡までを同時に更新する。状態
 | T10 | MSX-DOS 2 target / runtime | 候補 | DOS 1との共通層とDOS 2固有機能を整理し、必要versionの検査、OS API・error model、独立した実行検証を定義 |
 | T11 | S-OS target / runtime | 候補 | 対象版・機種・参照仕様を固定し、OS呼出し、CRT、console I/O、文字コード、memory配置と実行形式を定義 |
 | T12 | Target profileの共通化と組合せ検査 | 候補 | CPU・機種・OS・構文・object形式・ABIの対応関係を定義。CLI/projectで共有し、未対応の組合せを早期診断 |
-| T13 | build / run / debugの共通入口 | 候補 | project設定からbuild、image転送、emulator / 実機起動、debug接続を統合。backendごとの起動・終了・接続設定を定義 |
+| T13 | build / run / debugの共通入口 | 進行中（基本ASM debug MVP） | [DB3/DB5/T13設計](../../../docs/spec/dual-debug-design.md)。2/3 Slice（66.7%）。内蔵CLI/DAPと製品openMSX adapterまで完了、project・両backend/editor統合はSlice 3。実機・他OS等の拡張は後続候補 |
 | T14 | toolchain / 実行環境の再現性 | 候補 | compiler、emulator、OS / monitor imageのversion・hash・取得/構築手順を記録。reference環境の再構築と成果物の照合を検証 |
 | T15 | リソース使用量の可視化 | 候補 | 既存memory reportを拡張し、module別code/data/BSS、空きRAM、stack/heap使用量、budget超過を表示。静的値・推定値・実測値を区別 |
 
@@ -245,9 +248,9 @@ import / exportの対応方向を段階ごとに固定し、再配置、public /
 | --- | --- | --- | --- |
 | DB1 | デバッグ用エミュレーターの改善 | 候補 | CPU実行・flags・割込み・timingの精度、device / memory map、再現可能な実行とsnapshot / trace、実行性能を整備 |
 | DB2 | プロファイラーサポート | 候補 | address / symbol / source別の実行回数・cycle、関数のinclusive / exclusive集計、call graph、memory / I/Oアクセスとstack high-waterを計測・表示・export |
-| DB3 | デバッガ機能拡張 | 候補 | 既存機能を監査し、条件/hit-count breakpoint、logpoint、memory / I/O watchpoint、step over/out、変数・式評価・call stack、memory / register編集、DAP/editor連携を拡充。A8/T5と接続 |
+| DB3 | デバッガ機能拡張 | 進行中（基本ASM debug MVP） | [共通設計](../../../docs/spec/dual-debug-design.md)。2/3 Slice（66.7%）。内蔵CLI/DAPとopenMSXの基本操作・停止通知・実物回帰を完了。条件/watchpoint・変数編集・C-level等は後続候補 |
 | DB4 | JTAG経由の実機デバッグ | 候補（将来検討・参考構成） | SBC＋FPGA Z80を参考構成として保存。採用時にcore・board・probe等を選定し、停止・step・register/memory・転送を検証。基本debug経路の前提にしない |
-| DB5 | 共通debug backend / capability契約 | 候補 | 基本対象はopenMSXと内蔵Z80 emulator。共通操作、機能検出、停止理由、address空間、接続・復旧をT12/T13/DAPへ接続。remote monitor/JTAGは後続候補 |
+| DB5 | 共通debug backend / capability契約 | 進行中（基本ASM debug MVP） | [共通設計](../../../docs/spec/dual-debug-design.md)。2/3 Slice（66.7%）。公開backend型・内蔵RPCとopenMSX XML/Windows helper・切断/timeout・所有process回収まで完了。remote monitor/JTAGは後続候補 |
 | DB6 | GDB互換デバッガプローブ / RSP接続 | 候補 | GDB Remote Serial Protocolを接続契約とし、probe firmware / host server・既存GDB互換probeとの接続を設計。CPU architecture、register記述、debug情報と実物GDBでの相互運用を検証 |
 
 #### DB1～DB3 — 実行・計測・表示の範囲

@@ -1,0 +1,74 @@
+import { EventEmitter } from "node:events";
+import { DebugBackend, DebugBackendInfo, DebugExecutionResult, DebugRegisters, NewBreakpoint } from "@mz80/core";
+export type OpenMsxLaunchOptions = {
+    executable?: string;
+    machine?: "C-BIOS_MSX1";
+    profile?: "ram";
+    image?: Uint8Array;
+    imagePath?: string;
+    loadAddress?: number;
+    entry?: number;
+    stackTop?: number;
+    commandTimeoutMs?: number;
+    operationTimeoutMs?: number;
+};
+export type OpenMsxBreakpoint = {
+    id: string;
+    kind: "exec";
+    addr: number;
+    enabled: boolean;
+};
+/** Owned C-BIOS RAM debug session. No shell, external attach, bank mapping or Tcl injection surface. */
+export declare class OpenMsxDebugAdapter extends EventEmitter implements DebugBackend {
+    private readonly transport;
+    private readonly operationTimeout;
+    readonly sessionId: `${string}-${string}-${string}-${string}-${string}`;
+    private state;
+    private sequence;
+    private pc;
+    private last;
+    private active?;
+    private modifying;
+    private disposing;
+    private disposePromise?;
+    private nextBreakpoint;
+    private readonly breakpoints;
+    private version;
+    private suspendedUpdates;
+    private constructor();
+    static launch(options: OpenMsxLaunchOptions): Promise<OpenMsxDebugAdapter>;
+    getInfo(): DebugBackendInfo;
+    getDetails(): {
+        processId: number | undefined;
+        helperProcessId: number | undefined;
+        exitCode: number | null;
+        stderr: string;
+        version: string;
+        machine: string;
+        profile: string;
+        transport: string;
+        suspendedUpdates: number;
+    };
+    private assertStopped;
+    private mutate;
+    private result;
+    getRegisters(): Promise<DebugRegisters>;
+    setRegisters(values: Partial<DebugRegisters>): Promise<void>;
+    readMemory(address: number, length: number): Promise<number[]>;
+    private writeBlock;
+    writeMemory(address: number, data: ArrayLike<number>): Promise<void>;
+    addBreakpoint(input: NewBreakpoint): Promise<OpenMsxBreakpoint>;
+    private removeBreakpointImpl;
+    removeBreakpoint(id: string): Promise<boolean>;
+    listBreakpoints(): OpenMsxBreakpoint[];
+    run(maxSteps?: number): Promise<DebugExecutionResult>;
+    stepInstruction(count?: number): Promise<DebugExecutionResult>;
+    stepOver(): never;
+    stepOut(): never;
+    getCallStack(): never;
+    private execute;
+    private advance;
+    private waitSuspended;
+    pause(): Promise<DebugExecutionResult>;
+    dispose(): Promise<void>;
+}

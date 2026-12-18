@@ -1,0 +1,34 @@
+{
+  "auditVersion": 1,
+  "scope": "fixed ASM fixture, direct repository backend audit; no DAP/project integration claim",
+  "fixture": {
+    "base": 49408,
+    "bytes": "f33e2a3200c23cc300c1",
+    "resultAddress": 49664
+  },
+  "results": [
+    {
+      "backend": "internal",
+      "load": true,
+      "breakpointPC": 49414,
+      "stepPC": 49415,
+      "aAfterStep": 43,
+      "memory": 42,
+      "resumePC": 49408
+    },
+    {
+      "backend": "openmsx",
+      "version": "openMSX 21.0",
+      "machine": "C-BIOS_MSX1",
+      "transport": "XML stdio",
+      "load": true,
+      "breakpointPC": 49414,
+      "stepPC": 49415,
+      "aAfterStep": 43,
+      "memory": 42,
+      "resumePC": 49408,
+      "pause": true,
+      "statusUpdates": true
+    }
+  ]
+}

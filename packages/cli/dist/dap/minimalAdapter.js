@@ -80,12 +80,21 @@ function mapStopReason(kind) {
 }
 class MinimalDapAdapter {
     seq = 1;
-    client = new core_1.DebugRpcClient();
+    client = new core_1.DebugRpcClient({ onDisconnect: error => {
+            if (!this.closing && this.connected)
+                this.reportFailure(error.message);
+            this.connected = false;
+        } });
     bpsBySource = new Map();
     connected = false;
     connectAddr = "127.0.0.1:4700";
     sourceBaseDir = process.cwd();
     running = false;
+    closing = false;
+    epoch = 0;
+    failureReported = false;
+    lastStopSession = "";
+    lastStopSequence = -1;
     entryStoppedSent = false;
     initializedSent = false;
     pendingStartReq = null;
@@ -97,6 +106,13 @@ class MinimalDapAdapter {
     start() {
         this.debugLog("adapter start");
         process.stdin.on("data", (chunk) => this.onData(chunk));
+        process.stdin.on("end", () => {
+            this.closing = true;
+            this.epoch++;
+            this.stopOutputPolling();
+            this.client.close();
+            this.stopTargetIfRunning();
+        });
     }
     debugLog(message) {
         if (!this.debugLogEnabled)
@@ -185,7 +201,7 @@ class MinimalDapAdapter {
         throw new Error(`Failed to connect: ${this.connectAddr}`);
     }
     async rpc(method, params) {
-        const res = await this.client.request(method, params);
+        const res = await this.client.request(method, params, method === "run" ? { timeoutMs: 0 } : {});
         if (res.error)
             throw new Error(`${res.error.code}: ${res.error.message}`);
         return res.result;
@@ -233,6 +249,7 @@ class MinimalDapAdapter {
         const proc = (0, child_process_1.spawn)(runtimeCmd, spawnArgs, {
             cwd,
             stdio: ["ignore", "pipe", "pipe"],
+            windowsHide: true,
         });
         this.targetProc = proc;
         proc.stderr.on("data", (chunk) => {
@@ -243,7 +260,14 @@ class MinimalDapAdapter {
         });
         proc.on("exit", (_code, _signal) => {
             this.debugLog(`target exited code=${String(_code)} signal=${String(_signal)}`);
+            if (this.targetProc !== proc)
+                return;
             this.targetProc = null;
+            if (!this.closing) {
+                this.reportFailure(`Debugger target exited (${String(_code)})`);
+                this.client.close();
+                this.connected = false;
+            }
         });
         this.connectAddr = connect;
         await this.ensureConnected(connect);
@@ -259,6 +283,18 @@ class MinimalDapAdapter {
             return;
         await this.ensureConnected();
         this.entryStoppedSent = true;
+        const info = await this.client.request("getBackendInfo");
+        if (!info.error) {
+            let identity = asObject(info.result);
+            if (identity.state === "running") {
+                await this.rpc("pause");
+                identity = asObject(await this.rpc("getBackendInfo"));
+            }
+            this.lastStopSession = String(identity.sessionId ?? "");
+            this.lastStopSequence = asNumber(identity.stopSequence, -1);
+        }
+        else if (info.error.code !== "METHOD_NOT_FOUND")
+            throw new Error(info.error.message);
         await this.emitTargetOutputIfAny();
         this.sendEvent("stopped", {
             reason: "entry",
@@ -553,13 +589,42 @@ class MinimalDapAdapter {
         return frame;
     }
     async sendStoppedFromResult(req, result, fallbackReason = "step") {
+        this.sendResponse(req, true);
+        await this.emitStoppedResult(result, fallbackReason);
+    }
+    reportFailure(message) {
+        if (this.closing || this.failureReported)
+            return;
+        this.failureReported = true;
+        this.running = false;
+        this.stopOutputPolling();
+        this.sendEvent("output", { category: "stderr", output: message + "\n" });
+        this.sendEvent("stopped", { reason: "exception", threadId: 1, allThreadsStopped: true, text: message });
+    }
+    async emitStoppedResult(result, fallbackReason = "step") {
+        if (this.closing)
+            return;
+        const epoch = this.epoch;
+        const session = String(result.sessionId ?? ""), sequence = asNumber(result.stopSequence, -1);
+        if (session && sequence >= 0) {
+            if (session === this.lastStopSession && sequence <= this.lastStopSequence)
+                return;
+            this.lastStopSession = session;
+            this.lastStopSequence = sequence;
+        }
         const stop = asObject(result.stop);
         let kind = String(stop.kind ?? fallbackReason);
         if (fallbackReason === "step" && kind === "breakpoint" && !stop.breakpointId) {
             kind = "step";
         }
-        this.sendResponse(req, true);
         await this.emitTargetOutputIfAny();
+        if (this.closing || this.epoch !== epoch)
+            return;
+        if (kind === "targetExit") {
+            this.sendEvent("exited", { exitCode: 0 });
+            this.sendEvent("terminated");
+            return;
+        }
         this.sendEvent("stopped", {
             reason: mapStopReason(kind),
             threadId: 1,
@@ -581,6 +646,14 @@ class MinimalDapAdapter {
                 case "launch":
                 case "attach": {
                     const args = asObject(req.arguments);
+                    if (this.connected || this.targetProc)
+                        throw new Error("A debug session is already active");
+                    this.closing = false;
+                    this.failureReported = false;
+                    this.epoch++;
+                    this.lastStopSession = "";
+                    this.lastStopSequence = -1;
+                    this.bpsBySource.clear();
                     this.emittedTargetOutputLength = 0;
                     if (typeof args.cwd === "string" && args.cwd.trim().length > 0) {
                         this.sourceBaseDir = String(args.cwd);
@@ -633,6 +706,10 @@ class MinimalDapAdapter {
                     const out = [];
                     for (const b of requested) {
                         const line = asNumber(b.line, 0);
+                        if (b.condition !== undefined || b.hitCondition !== undefined || b.logMessage !== undefined) {
+                            out.push({ verified: false, line, message: "Conditional/hit-count breakpoints and logpoints are unsupported" });
+                            continue;
+                        }
                         if (!sourcePath || line <= 0) {
                             out.push({ verified: false, line, message: "invalid source path or line" });
                             continue;
@@ -758,41 +835,30 @@ class MinimalDapAdapter {
                 }
                 case "continue": {
                     await this.ensureConnected();
-                    this.sendResponse(req, true, { allThreadsContinued: true });
                     if (this.running)
-                        return;
+                        throw new Error("Target is already running");
+                    const epoch = this.epoch;
                     this.running = true;
+                    this.sendResponse(req, true, { allThreadsContinued: true });
+                    this.sendEvent("continued", { threadId: 1, allThreadsContinued: true });
                     this.startOutputPolling();
                     void (async () => {
                         try {
                             const result = asObject(await this.rpc("run", { maxSteps: 100000000 }));
-                            const stop = asObject(result.stop);
-                            const kind = String(stop.kind ?? "pause");
-                            if (kind === "targetExit") {
-                                this.debugLog("stopped reason=targetExit");
-                                await this.emitTargetOutputUntilStable();
-                                this.sendEvent("exited", { exitCode: 0 });
-                                this.sendEvent("terminated");
-                            }
-                            else {
-                                this.debugLog(`stopped reason=${kind}`);
-                                await this.emitTargetOutputIfAny();
-                                this.sendEvent("stopped", {
-                                    reason: mapStopReason(kind),
-                                    threadId: 1,
-                                    allThreadsStopped: true,
-                                    description: stop.message ?? kind,
-                                });
-                            }
+                            if (this.closing || epoch !== this.epoch)
+                                return;
+                            this.running = false;
+                            await this.emitStoppedResult(result);
                         }
-                        catch (e) {
-                            const msg = e instanceof Error ? e.message : String(e);
-                            this.sendEvent("output", { category: "stderr", output: `${msg}\n` });
-                            this.sendEvent("stopped", { reason: "exception", threadId: 1, allThreadsStopped: true, text: msg });
+                        catch (error) {
+                            if (!this.closing && epoch === this.epoch)
+                                this.reportFailure(error instanceof Error ? error.message : String(error));
                         }
                         finally {
-                            this.stopOutputPolling();
-                            this.running = false;
+                            if (epoch === this.epoch) {
+                                this.stopOutputPolling();
+                                this.running = false;
+                            }
                         }
                     })();
                     return;
@@ -814,18 +880,28 @@ class MinimalDapAdapter {
                 }
                 case "pause": {
                     await this.ensureConnected();
-                    await this.rpc("pause");
+                    const epoch = this.epoch;
+                    const result = asObject(await this.rpc("pause"));
                     this.sendResponse(req, true);
-                    this.sendEvent("stopped", { reason: "pause", threadId: 1, allThreadsStopped: true });
+                    if (epoch === this.epoch && !this.closing) {
+                        this.running = false;
+                        await this.emitStoppedResult(result, "pause");
+                    }
                     return;
                 }
                 case "disconnect":
                 case "terminate": {
-                    if (this.connected) {
+                    const args = asObject(req.arguments), owned = this.targetProc !== null;
+                    const terminate = req.command === "terminate" || args.terminateDebuggee === true;
+                    this.closing = true;
+                    this.epoch++;
+                    this.stopOutputPolling();
+                    this.running = false;
+                    if (this.connected && (owned || terminate)) {
                         try {
-                            await this.rpc("quit");
+                            await this.rpc(terminate ? "terminate" : "quit");
                         }
-                        catch { /* ignore */ }
+                        catch { /* The peer may already have exited. */ }
                     }
                     this.client.close();
                     this.connected = false;
@@ -833,7 +909,6 @@ class MinimalDapAdapter {
                     this.initializedSent = false;
                     this.pendingStartReq = null;
                     this.emittedTargetOutputLength = 0;
-                    this.stopOutputPolling();
                     this.stopTargetIfRunning();
                     this.sendResponse(req, true);
                     this.sendEvent("terminated");

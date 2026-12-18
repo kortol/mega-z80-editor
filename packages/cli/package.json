@@ -30,7 +30,8 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "require": "./dist/index.js" }
+    ".": { "types": "./dist/index.d.ts", "require": "./dist/index.js" },
+    "./debug": { "types": "./dist/adapters/openmsx/index.d.ts", "require": "./dist/adapters/openmsx/index.js" }
   },
   "publishConfig": {
     "access": "public"

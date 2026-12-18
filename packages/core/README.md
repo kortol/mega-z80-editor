@@ -16,6 +16,13 @@ CLI の process exit code や language-specific AST/diagnostics は core API に
 配置結果を `.memory.json` に出力します。CUSTOM/ASEG と banked memory はこの配置モードの対象外です。
 C startup の生成は [c-compilerの責務](../c-compiler/docs/scc-target-startup-design.md) です。
 
+debuggerの公開入口は`Z80DebugCore`、`Z80DebugSession`、`InternalDebugBackend`です。
+同期session APIに加えて、backendの`run()`/`pause()`は協調実行と共通の停止identityを提供します。
+`DebugBackend`、state/capability、RPC timeout・切断時の契約は
+[基本debug Slice 1監査](../../docs/spec/dual-debug-slice1-audit.md)を参照してください。
+共通の`stepInstruction`は同期結果またはPromiseを返せます。openMSX固有のprocess/XML adapterは
+CLIの公開`@mz80/cli/debug`に置き、coreにopenMSX依存を持ち込みません。
+
 ## Development
 
 ```bash

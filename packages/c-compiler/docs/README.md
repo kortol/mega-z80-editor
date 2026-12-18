@@ -31,6 +31,9 @@
 - [scc-ts-array-element-design.md](scc-ts-array-element-design.md): fixed-size multidimensional array design
 - [scc-runtime-guide.md](scc-runtime-guide.md): multi-platform runtime configuration、ABI、library boundary、artifact
 - [scc-feature-plan.md](scc-feature-plan.md): 全体 Feature List、次期の repository 整備、ABI profile、heap、numeric / float 拡張計画
+- [基本ASM debug設計](../../../docs/spec/dual-debug-design.md): DB3/DB5/T13、MSX/openMSXと内蔵Z80のGoal・3 Slice、監査・直接操作probe
+- [基本ASM debug Slice 1監査](../../../docs/spec/dual-debug-slice1-audit.md): 内蔵run/pause・通信切断・停止通知、CLI/DAP実行の証拠
+- [基本ASM debug Slice 2監査](../../../docs/spec/dual-debug-slice2-audit.md): openMSX adapter・XML通信・Windows helper、実物での操作とprocess回収
 - [scc-feature-feasibility.md](scc-feature-feasibility.md): 残作業の実現性、最小delivery、source上の前提、未決事項と調査・実行のgate
 - [scc-z80-os-references.md](scc-z80-os-references.md): 追加OSの参考資料。CP/M互換系・Unix系・GUI・機種専用OSの参照先と調査観点
 - [scc-sbc-environment-references.md](scc-sbc-environment-references.md): 将来検討用のSBC向けBIOS/monitor・FPGA Z80/JTAG参考構成。基本のdebug対象はMSX/openMSXと内蔵Z80 emulator

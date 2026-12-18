@@ -6,6 +6,11 @@ export declare class MinimalDapAdapter {
     private connectAddr;
     private sourceBaseDir;
     private running;
+    private closing;
+    private epoch;
+    private failureReported;
+    private lastStopSession;
+    private lastStopSequence;
     private entryStoppedSent;
     private initializedSent;
     private pendingStartReq;
@@ -52,5 +57,7 @@ export declare class MinimalDapAdapter {
     private buildMemoryWindowVariables;
     private makeStackFrame;
     private sendStoppedFromResult;
+    private reportFailure;
+    private emitStoppedResult;
     private handleRequest;
 }

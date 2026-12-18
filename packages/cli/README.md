@@ -21,6 +21,24 @@ mz80 dap
 
 `mz80.yaml` の path resolution、command options/default、stdout/stderr、exit code、build output と debugger configuration は CLI compatibility surface です。
 
+内蔵debuggerを別terminalから操作する例:
+
+```bash
+mz80 dbg program.bin --base 0x100 --rpc-listen 127.0.0.1:4700
+mz80 dbg-remote --connect 127.0.0.1:4700
+```
+
+remote REPLでは`run 1000000000`の途中でも`pause`や`regs`を入力できます。
+runの命令数上限到達はstep停止です。DAPの通常のattach/disconnectは対象を残し、
+明示terminateは対象serverを終了します。条件breakpoint/watchpointは未対応として診断します。
+契約と実行証拠は[Slice 1監査](../../docs/spec/dual-debug-slice1-audit.md)を参照してください。
+
+`@mz80/cli/debug`は`OpenMsxDebugAdapter`を公開します。openMSX 21.x / C-BIOS_MSX1のRAM image向けに、
+load/read-back、PC/SP、address breakpoint、step、run/pause、所有processの終了を提供します。
+Windowsではhidden Node helperがXML stdioを保持します。`MZ80_OPENMSX`またはAPI optionで実行fileを指定できます。
+API例と実物検証は[Slice 2監査](../../docs/spec/dual-debug-slice2-audit.md)を参照してください。
+project・CLI/DAPのbackend選択は次のSlice 3です。
+
 ## Boundaries
 
 - DAP protocol、transport、server adapter は `src/dap/`

@@ -120,12 +120,20 @@ function mapStopReason(kind: string): string {
 
 export class MinimalDapAdapter {
   private seq = 1;
-  private readonly client = new DebugRpcClient();
+  private readonly client = new DebugRpcClient({ onDisconnect: error => {
+    if (!this.closing && this.connected) this.reportFailure(error.message);
+    this.connected = false;
+  } });
   private readonly bpsBySource = new Map<string, PendingBp[]>();
   private connected = false;
   private connectAddr = "127.0.0.1:4700";
   private sourceBaseDir = process.cwd();
   private running = false;
+  private closing = false;
+  private epoch = 0;
+  private failureReported = false;
+  private lastStopSession = "";
+  private lastStopSequence = -1;
   private entryStoppedSent = false;
   private initializedSent = false;
   private pendingStartReq: DapRequest | null = null;
@@ -139,6 +147,10 @@ export class MinimalDapAdapter {
   start(): void {
     this.debugLog("adapter start");
     process.stdin.on("data", (chunk: Buffer) => this.onData(chunk));
+    process.stdin.on("end", () => {
+      this.closing = true; this.epoch++; this.stopOutputPolling();
+      this.client.close(); this.stopTargetIfRunning();
+    });
   }
 
   private debugLog(message: string): void {
@@ -227,7 +239,7 @@ export class MinimalDapAdapter {
   }
 
   private async rpc(method: string, params?: unknown): Promise<unknown> {
-    const res = await this.client.request(method, params);
+    const res = await this.client.request(method, params, method === "run" ? { timeoutMs: 0 } : {});
     if (res.error) throw new Error(`${res.error.code}: ${res.error.message}`);
     return res.result;
   }
@@ -276,6 +288,7 @@ export class MinimalDapAdapter {
     const proc = spawn(runtimeCmd, spawnArgs, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
     });
     this.targetProc = proc;
 
@@ -289,7 +302,9 @@ export class MinimalDapAdapter {
 
     proc.on("exit", (_code, _signal) => {
       this.debugLog(`target exited code=${String(_code)} signal=${String(_signal)}`);
+      if (this.targetProc !== proc) return;
       this.targetProc = null;
+      if (!this.closing) { this.reportFailure(`Debugger target exited (${String(_code)})`); this.client.close(); this.connected = false; }
     });
 
     this.connectAddr = connect;
@@ -307,6 +322,16 @@ export class MinimalDapAdapter {
     if (this.entryStoppedSent) return;
     await this.ensureConnected();
     this.entryStoppedSent = true;
+    const info = await this.client.request("getBackendInfo");
+    if (!info.error) {
+      let identity = asObject(info.result);
+      if (identity.state === "running") {
+        await this.rpc("pause");
+        identity = asObject(await this.rpc("getBackendInfo"));
+      }
+      this.lastStopSession = String(identity.sessionId ?? "");
+      this.lastStopSequence = asNumber(identity.stopSequence, -1);
+    } else if (info.error.code !== "METHOD_NOT_FOUND") throw new Error(info.error.message);
     await this.emitTargetOutputIfAny();
     this.sendEvent("stopped", {
       reason: "entry",
@@ -621,13 +646,35 @@ export class MinimalDapAdapter {
   }
 
   private async sendStoppedFromResult(req: DapRequest, result: Record<string, unknown>, fallbackReason = "step"): Promise<void> {
+    this.sendResponse(req, true);
+    await this.emitStoppedResult(result, fallbackReason);
+  }
+
+  private reportFailure(message: string): void {
+    if (this.closing || this.failureReported) return;
+    this.failureReported = true; this.running = false; this.stopOutputPolling();
+    this.sendEvent("output", { category: "stderr", output: message + "\n" });
+    this.sendEvent("stopped", { reason: "exception", threadId: 1, allThreadsStopped: true, text: message });
+  }
+
+  private async emitStoppedResult(result: Record<string, unknown>, fallbackReason = "step"): Promise<void> {
+    if (this.closing) return;
+    const epoch = this.epoch;
+    const session = String(result.sessionId ?? ""), sequence = asNumber(result.stopSequence, -1);
+    if (session && sequence >= 0) {
+      if (session === this.lastStopSession && sequence <= this.lastStopSequence) return;
+      this.lastStopSession = session; this.lastStopSequence = sequence;
+    }
     const stop = asObject(result.stop);
     let kind = String(stop.kind ?? fallbackReason);
     if (fallbackReason === "step" && kind === "breakpoint" && !stop.breakpointId) {
       kind = "step";
     }
-    this.sendResponse(req, true);
     await this.emitTargetOutputIfAny();
+    if (this.closing || this.epoch !== epoch) return;
+    if (kind === "targetExit") {
+      this.sendEvent("exited", { exitCode: 0 }); this.sendEvent("terminated"); return;
+    }
     this.sendEvent("stopped", {
       reason: mapStopReason(kind),
       threadId: 1,
@@ -650,6 +697,10 @@ export class MinimalDapAdapter {
         case "launch":
         case "attach": {
           const args = asObject(req.arguments);
+          if (this.connected || this.targetProc) throw new Error("A debug session is already active");
+          this.closing = false; this.failureReported = false; this.epoch++;
+          this.lastStopSession = ""; this.lastStopSequence = -1;
+          this.bpsBySource.clear();
           this.emittedTargetOutputLength = 0;
           if (typeof args.cwd === "string" && args.cwd.trim().length > 0) {
             this.sourceBaseDir = String(args.cwd);
@@ -702,6 +753,10 @@ export class MinimalDapAdapter {
           const out: Array<Record<string, unknown>> = [];
           for (const b of requested) {
             const line = asNumber(b.line, 0);
+            if (b.condition !== undefined || b.hitCondition !== undefined || b.logMessage !== undefined) {
+              out.push({ verified: false, line, message: "Conditional/hit-count breakpoints and logpoints are unsupported" });
+              continue;
+            }
             if (!sourcePath || line <= 0) {
               out.push({ verified: false, line, message: "invalid source path or line" });
               continue;
@@ -827,37 +882,22 @@ export class MinimalDapAdapter {
         }
         case "continue": {
           await this.ensureConnected();
-          this.sendResponse(req, true, { allThreadsContinued: true });
-          if (this.running) return;
+          if (this.running) throw new Error("Target is already running");
+          const epoch = this.epoch;
           this.running = true;
+          this.sendResponse(req, true, { allThreadsContinued: true });
+          this.sendEvent("continued", { threadId: 1, allThreadsContinued: true });
           this.startOutputPolling();
           void (async () => {
             try {
               const result = asObject(await this.rpc("run", { maxSteps: 100000000 }));
-              const stop = asObject(result.stop);
-              const kind = String(stop.kind ?? "pause");
-              if (kind === "targetExit") {
-                this.debugLog("stopped reason=targetExit");
-                await this.emitTargetOutputUntilStable();
-                this.sendEvent("exited", { exitCode: 0 });
-                this.sendEvent("terminated");
-              } else {
-                this.debugLog(`stopped reason=${kind}`);
-                await this.emitTargetOutputIfAny();
-                this.sendEvent("stopped", {
-                  reason: mapStopReason(kind),
-                  threadId: 1,
-                  allThreadsStopped: true,
-                  description: stop.message ?? kind,
-                });
-              }
-            } catch (e: unknown) {
-              const msg = e instanceof Error ? e.message : String(e);
-              this.sendEvent("output", { category: "stderr", output: `${msg}\n` });
-              this.sendEvent("stopped", { reason: "exception", threadId: 1, allThreadsStopped: true, text: msg });
-            } finally {
-              this.stopOutputPolling();
+              if (this.closing || epoch !== this.epoch) return;
               this.running = false;
+              await this.emitStoppedResult(result);
+            } catch (error: unknown) {
+              if (!this.closing && epoch === this.epoch) this.reportFailure(error instanceof Error ? error.message : String(error));
+            } finally {
+              if (epoch === this.epoch) { this.stopOutputPolling(); this.running = false; }
             }
           })();
           return;
@@ -879,26 +919,24 @@ export class MinimalDapAdapter {
         }
         case "pause": {
           await this.ensureConnected();
-          await this.rpc("pause");
+          const epoch = this.epoch;
+          const result = asObject(await this.rpc("pause"));
           this.sendResponse(req, true);
-          this.sendEvent("stopped", { reason: "pause", threadId: 1, allThreadsStopped: true });
+          if (epoch === this.epoch && !this.closing) { this.running = false; await this.emitStoppedResult(result, "pause"); }
           return;
         }
         case "disconnect":
         case "terminate": {
-          if (this.connected) {
-            try { await this.rpc("quit"); } catch { /* ignore */ }
+          const args = asObject(req.arguments), owned = this.targetProc !== null;
+          const terminate = req.command === "terminate" || args.terminateDebuggee === true;
+          this.closing = true; this.epoch++; this.stopOutputPolling(); this.running = false;
+          if (this.connected && (owned || terminate)) {
+            try { await this.rpc(terminate ? "terminate" : "quit"); } catch { /* The peer may already have exited. */ }
           }
-          this.client.close();
-          this.connected = false;
-          this.entryStoppedSent = false;
-          this.initializedSent = false;
-          this.pendingStartReq = null;
-          this.emittedTargetOutputLength = 0;
-          this.stopOutputPolling();
-          this.stopTargetIfRunning();
-          this.sendResponse(req, true);
-          this.sendEvent("terminated");
+          this.client.close(); this.connected = false;
+          this.entryStoppedSent = false; this.initializedSent = false; this.pendingStartReq = null;
+          this.emittedTargetOutputLength = 0; this.stopTargetIfRunning();
+          this.sendResponse(req, true); this.sendEvent("terminated");
           return;
         }
         default:

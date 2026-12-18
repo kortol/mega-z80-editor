@@ -1,0 +1,37 @@
+{
+  "auditVersion": 1,
+  "scope": "Slice 2 product public adapter; project/CLI/DAP selection is Slice 3",
+  "fixture": {
+    "base": 49408,
+    "bytes": "f33e2a3200c23cc300c1",
+    "resultAddress": 49664
+  },
+  "environment": {
+    "platform": "win32",
+    "node": "v20.19.5",
+    "version": "openMSX 21.0",
+    "machine": "C-BIOS_MSX1",
+    "profile": "ram",
+    "transport": "XML stdio via Node helper"
+  },
+  "checks": {
+    "loadReadBack": true,
+    "entryPC": 49408,
+    "stackPointer": 57344,
+    "breakpointPC": 49414,
+    "aAtBreakpoint": 42,
+    "resultMemory": 42,
+    "stepPC": 49415,
+    "aAfterStep": 43,
+    "resumeSameBreakpoint": true,
+    "pauseStopIdentity": true,
+    "suspendedUpdates": 7,
+    "normalExitCode": 0,
+    "targetCrash": true,
+    "helperCrashCleanup": true,
+    "ownerCrashCleanup": true,
+    "freshSession": true,
+    "invalidLaunch": true,
+    "unsupportedDiagnostics": true
+  }
+}

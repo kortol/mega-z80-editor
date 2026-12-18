@@ -1,9 +1,11 @@
 # Feature Plan: 実現性・詳細タスク・論点台帳
 
-更新日: 2026-12-16
+更新日: 2026-12-18
 
 [Feature Plan](scc-feature-plan.md)の残候補を、調査と実装の単位へ分解する。
-ここでの最小構成・順序は提案であり、候補を設計済み・実装済みへ変更するものではない。
+基本ASM debugのDB3/DB5/T13は[詳細設計](../../../docs/spec/dual-debug-design.md)を採用し、実装は2/3 Slice（66.7%）。
+内蔵は[Slice 1監査](../../../docs/spec/dual-debug-slice1-audit.md)、製品openMSX adapterは[Slice 2監査](../../../docs/spec/dual-debug-slice2-audit.md)で完了。
+それ以外の最小構成・順序は提案であり、各候補の正式採用・実装開始とは別に扱う。
 実現性評価は現行sourceの構造に基づく。新OS、追加CPU、外部tool、GDB、hardwareの実行成功を確認した評価ではない。
 
 基本のdebug対象は **MSX/openMSXと内蔵Z80エミュレーター**。
@@ -43,7 +45,7 @@ SBC/FPGA/JTAGは参考構成・将来候補として保持し、基本のdebug�
 | WP09 | T7/T11/L8 | 1機種/monitor、または1版のS-OSに絞ったconsole/startup | 中・調査先行 | loaderが読む実行image、文字コード、予約memory、OS/monitor復帰をemulator/実機で確認 |
 | WP10 | T8/L8 | CP/M 3上での既存program実行と追加OS APIの採用判断 | 中・環境調査。flatなapplication構成から開始 | OS versionとmemory構成を固定し既存CP/M結果と比較。追加APIは専用testで確認 |
 | WP11 | L5/L4 | まず1 OSの最小file stream。scanfはstream後に再判断 | 大。L2/L8とownership/error契約が必要 | open/read/write/close、EOF、短いread/write、失敗とresource解放。OS横断対応は段階追加 |
-| WP12 | DB1/DB5/DB3/T13 | MSX/openMSXと内蔵Z80 emulatorの既存機能監査、起動・停止・stepの操作連携 | 中～大。内蔵coreのRPC/DAPを基礎に、openMSXの制御方式を調査 | 両経路のload・breakpoint・step・register/memory操作と機能表。UIからの操作、再接続と停止理由を照合 |
+| WP12 | DB1/DB5/DB3/T13 | Slice 1/2の内蔵制御・CLI/DAP、製品openMSX adapter/XML/Windows helperを完了。残りは両経路の設定・editor統合 | 中。addressベースのopenMSX実物操作は成功。project・CLI/DAP選択とsource表示をSlice 3で統合 | 両監査の証拠を維持し、両経路のUI操作、source/profile整合とinstalled consumerを残る1 Sliceで照合 |
 | WP13 | DB2/DB1 | Z80 emulatorのaddress/symbol別実行回数profiler | 中。cycleは後段、hook負荷を測る | 同じprogramの既知のloop回数、集計/reset/export、buffer上限と無効時の挙動 |
 | WP14 | A8/T5/AS2/DB3 | C source位置とscalar localの表示から開始 | 大。compilerがdebug位置情報を出す必要 | C行breakpoint、scope別変数、stack/static-frameの位置を実行中の値と照合 |
 | WP15 | DB6 | 後続候補として、emulatorへ接続する最小RSP server | 中～大・採用時にGDB buildを確認 | 実物GDBでregister/memory、continue/step、stopを操作。既存probe向けclientは別delivery。基本debugの前提にしない |
@@ -155,6 +157,8 @@ SBC＋FPGA Z80/JTAGは参考構成として保持する。採用する場合に�
 ## 5. 次に採用判断できるまとまり
 
 基本は **MSXをopenMSXでdebugする経路と、内蔵Z80 emulatorでdebugする経路** の改善である。
+採用済みの[基本ASM debug MVP](../../../docs/spec/dual-debug-design.md)は、Goal・16実装タスク・3 Sliceと
+直接操作probeの証拠を固定した。次はSlice 1の内蔵制御・通信から実装する。
 WP12で2経路の既存機能・不足操作・接続方式を監査し、WP01/WP02で必要なtarget設定・再現手順・corpusを整える。
 次に起動/停止・breakpoint・step・register/memory操作をCLI/DAP/editorへ接続する。
 WP13の命令数profiler、WP14のC source debugは、それぞれの情報・計測基盤を確認して段階採用する。
